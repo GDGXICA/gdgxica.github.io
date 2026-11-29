@@ -111,11 +111,11 @@ const titleId = `event-${slug}`;
           <li>
             <Tag label={category.label} type={category.type} />
           </li>
-          <li>
+          <li data-chip="status">
             <Tag label={status.label} type={status.type} />
           </li>
           {isHighlight && (
-            <li>
+            <li data-chip="highlight">
               <Tag label="Destacado" isHighLight={true} />
             </li>
           )}
@@ -196,11 +196,11 @@ const titleId = `event-${slug}`;
           <li>
             <Tag label={category.label} type={category.type} />
           </li>
-          <li>
+          <li data-chip="status">
             <Tag label={status.label} type={status.type} />
           </li>
           {isHighlight && (
-            <li>
+            <li data-chip="highlight">
               <Tag label="Destacado" isHighLight={true} />
             </li>
           )}

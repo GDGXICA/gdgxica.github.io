@@ -1,0 +1,215 @@
+---
+/**
+ * What the featured slot on /events shows between seasons. Same panel and
+ * plate as the featured event; the wait is drawn instead of spun: the Nazca
+ * hummingbird is traced over the survey grid, one unbroken line, on a loop.
+ */
+import NButton from "@/components/night/NButton.astro";
+import { COLIBRI_STROKE, colibriPath, colibriViewBox } from "@/lib/colibri";
+
+interface Props {
+  communityUrl: string;
+}
+
+const { communityUrl } = Astro.props;
+const path = colibriPath();
+---
+
+<article class="soon n-panel n-marks" aria-labelledby="soon-title">
+  <div class="soon__plate" aria-hidden="true">
+    <svg viewBox={colibriViewBox(6)}>
+      <path
+        class="soon__ghost"
+        d={path}
+        stroke-width={COLIBRI_STROKE}
+        stroke-linejoin="round"></path>
+      <path
+        class="soon__trace"
+        d={path}
+        pathLength="100"
+        stroke-width={COLIBRI_STROKE}
+        stroke-linejoin="round"
+        stroke-linecap="round"></path>
+    </svg>
+  </div>
+
+  <div class="soon__body">
+    <h2 id="soon-title" class="soon__title">Se vienen próximos eventos</h2>
+    <p class="soon__desc">
+      Estamos preparando lo que sigue. Únete a la comunidad y te avisamos del
+      próximo por correo.
+    </p>
+
+    <div class="soon__loading">
+      <p class="n-mono">Fecha por confirmar</p>
+      <div class="soon__bar" aria-hidden="true"><span></span></div>
+    </div>
+
+    <div class="soon__actions">
+      <NButton href={communityUrl}>Únete a la comunidad</NButton>
+      <NButton variant="ghost" href="#catalog-title">
+        Ver eventos pasados
+      </NButton>
+    </div>
+  </div>
+</article>
+
+<style>
+  .soon {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: clamp(1.5rem, 1rem + 2vw, 3rem);
+    padding: clamp(0.75rem, 0.5rem + 0.8vw, 1.25rem);
+  }
+
+  /* The featured event's plate, with no poster on it yet. */
+  .soon__plate {
+    position: relative;
+    min-height: 24rem;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-2);
+    background-image:
+      linear-gradient(var(--line) 1px, transparent 1px),
+      linear-gradient(90deg, var(--line) 1px, transparent 1px);
+    background-position: center;
+    background-size: 28px 28px;
+  }
+
+  .soon__plate svg {
+    position: absolute;
+    inset: 1.5rem;
+    width: calc(100% - 3rem);
+    height: calc(100% - 3rem);
+    fill: none;
+    stroke: var(--ochre);
+  }
+
+  .soon__ghost {
+    opacity: 0.18;
+  }
+
+  /* Drawn from the beak round to the beak, held, then lifted the same way. */
+  .soon__trace {
+    stroke-dasharray: 100 100;
+    animation: soon-trace 9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .soon__body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    padding: clamp(0.5rem, 0.25rem + 1vw, 1.5rem)
+      clamp(0.5rem, 0.25rem + 1vw, 1.5rem) clamp(0.5rem, 0.25rem + 1vw, 1.5rem)
+      0;
+  }
+
+  .soon__title {
+    max-width: 14ch;
+    margin: 0;
+    font-size: clamp(2rem, 1.4rem + 2vw, 3.25rem);
+    font-weight: 600;
+    letter-spacing: -0.03em;
+    line-height: 1.02;
+    text-wrap: balance;
+  }
+
+  .soon__desc {
+    max-width: 40ch;
+    margin: 1rem 0 0;
+    color: var(--muted);
+    text-wrap: pretty;
+  }
+
+  .soon__loading {
+    margin-top: 2rem;
+  }
+
+  .soon__loading p {
+    margin: 0 0 0.55rem;
+    color: var(--ochre);
+  }
+
+  /* Where the featured event shows its seats: a bar with no figure yet. */
+  .soon__bar {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--surface-3);
+  }
+
+  .soon__bar span {
+    display: block;
+    width: 35%;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ochre);
+    animation: soon-bar 2.2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+  }
+
+  .soon__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+
+  .soon__actions :global(.nb) {
+    flex: 1 1 14rem;
+  }
+
+  @keyframes soon-trace {
+    0% {
+      stroke-dashoffset: 100;
+    }
+
+    60%,
+    75% {
+      stroke-dashoffset: 0;
+    }
+
+    100% {
+      stroke-dashoffset: -100;
+    }
+  }
+
+  @keyframes soon-bar {
+    from {
+      transform: translateX(-100%);
+    }
+
+    to {
+      transform: translateX(286%);
+    }
+  }
+
+  @media (max-width: 1023px) {
+    .soon {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .soon__plate {
+      min-height: 0;
+      aspect-ratio: 16 / 10;
+    }
+
+    .soon__body {
+      padding: 0.25rem clamp(0.5rem, 0.25rem + 1vw, 1rem) 0.75rem;
+    }
+  }
+
+  @media (max-width: 639px) {
+    .soon__plate {
+      aspect-ratio: 4 / 3;
+    }
+  }
+
+  /* Still: the figure complete, the bar resting at its start. */
+  @media (prefers-reduced-motion: reduce) {
+    .soon__trace,
+    .soon__bar span {
+      animation: none;
+    }
+  }
+</style>
