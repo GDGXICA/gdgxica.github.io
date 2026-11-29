@@ -1,12 +1,14 @@
 ---
 import CallToActionSection from "@/components/CallToActionSection.astro";
 import EventCard from "@/components/EventCard.astro";
+import NextEventSoon from "@/components/NextEventSoon.astro";
 import StatsBar from "@/components/StatsBar.astro";
 import NButton from "@/components/night/NButton.astro";
 import PageHeader from "@/components/night/PageHeader.astro";
 import Layout from "@/layouts/Layout.astro";
 import { getCollection } from "astro:content";
 import { parseSpanishDate } from "@/utils/parseSpanishDate";
+import { eventEndISO } from "@/utils/eventStatus";
 import { fetchStats, fetchLinks } from "@/loaders/transform-site-config";
 import { EventFilters } from "@/components/react/EventFilters";
 
@@ -32,6 +34,13 @@ const pastEvents = allEventsRaw
 const allEvents = [...upcomingEvents, ...pastEvents];
 
 const highLightEvent = upcomingEvents.find((event) => event.data.isHighlight);
+
+// The featured slot waits for news when nothing is coming. It is also built,
+// hidden, when the featured event is the only one ahead: the script below
+// swaps them the moment that event ends, without waiting for a rebuild.
+const buildSoon =
+  upcomingEvents.length === 0 ||
+  (upcomingEvents.length === 1 && Boolean(highLightEvent));
 
 const stats = await fetchStats();
 const links = await fetchLinks();
@@ -64,13 +73,28 @@ const metadata = {
 
     {
       highLightEvent && (
-        <section class="next" aria-label="Próximo evento destacado">
+        <section
+          class="next"
+          aria-label="Próximo evento destacado"
+          data-ends-at={eventEndISO(highLightEvent.data)}
+          data-featured
+        >
           <div class="n-container">
             <EventCard
               featured={true}
               slug={highLightEvent.id}
               {...highLightEvent.data}
             />
+          </div>
+        </section>
+      )
+    }
+
+    {
+      buildSoon && (
+        <section class="next" data-soon hidden={Boolean(highLightEvent)}>
+          <div class="n-container">
+            <NextEventSoon communityUrl={links.community} />
           </div>
         </section>
       )
@@ -99,6 +123,11 @@ const metadata = {
                 data-name={event.data.name.toLowerCase()}
                 data-category={event.data.category.type}
                 data-status={event.data.status.type}
+                data-ends-at={
+                  event.data.status.type !== "completed"
+                    ? eventEndISO(event.data)
+                    : undefined
+                }
                 data-tags={event.data.tags.join(",").toLowerCase()}
               >
                 <EventCard slug={event.id} {...event.data} />
@@ -193,6 +222,35 @@ const metadata = {
 </style>
 
 <script>
+  import { hasEnded } from "@/utils/eventStatus";
+
+  /**
+   * The page is static, so an event can end after it was built. Whatever has
+   * ended by now is shown as finished: no highlight, and the featured slot
+   * gives way to the waiting panel.
+   */
+  function expireEndedEvents() {
+    const now = new Date();
+    document.querySelectorAll<HTMLElement>("[data-ends-at]").forEach((el) => {
+      if (!hasEnded(el.dataset.endsAt!, now)) return;
+
+      if (el.hasAttribute("data-featured")) {
+        el.hidden = true;
+        document.querySelector("[data-soon]")?.removeAttribute("hidden");
+        return;
+      }
+
+      el.dataset.status = "completed";
+      el.querySelector('[data-chip="highlight"]')?.remove();
+      const chip = el.querySelector('[data-chip="status"]');
+      const label = chip?.querySelector("[data-tag-label]");
+      if (label) label.textContent = "Finalizado";
+      label?.parentElement?.style.setProperty("--dot", "var(--muted)");
+    });
+  }
+
+  document.addEventListener("astro:page-load", expireEndedEvents);
+
   /** "Faltan 14 días" beside the featured event, in the visitor's own time. */
   document.addEventListener("astro:page-load", () => {
     const el = document.querySelector<HTMLElement>("[data-feature-countdown]");

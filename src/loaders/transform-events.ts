@@ -6,6 +6,7 @@ import {
   expandCategory,
   expandStatus,
 } from "./fetch-gdg-data";
+import { resolveEventState } from "../utils/eventStatus";
 
 interface ExternalEvent {
   id: string;
@@ -141,13 +142,20 @@ function transformEvent(
 
   const schedule = buildSchedule(event);
 
+  const date = formatSpanishDate(event.date);
+  const time = formatTime(event.date, event.end_time);
+  const state = resolveEventState(
+    { date, time, status: event.status, isHighlight: event.is_highlight },
+    new Date()
+  );
+
   return {
     id: event.id,
     name: event.title,
     image: stripDomain(event.image_url),
     shortDescription: event.short_description,
-    date: formatSpanishDate(event.date),
-    time: formatTime(event.date, event.end_time),
+    date,
+    time,
     location: {
       name: event.venue || "",
       direction: event.venue_address || "",
@@ -158,8 +166,8 @@ function transformEvent(
     participants: event.participants,
     maxParticipants: event.max_participants,
     category: expandCategory(event.category),
-    status: expandStatus(event.status),
-    isHighlight: event.is_highlight,
+    status: expandStatus(state.status),
+    isHighlight: state.isHighlight,
     tags: event.topics,
     speakerNames: event.speaker_names,
     largeDescription: event.description,
