@@ -299,16 +299,87 @@ service cloud.firestore {
         }
         match /words/{wordId} {
           allow read: if true;
-          // Authenticated participants of a live wordcloud instance can
-          // create or merge-update word docs. Doc id must equal the
-          // normalized text so duplicates collapse into a single counter.
-          allow write: if request.auth != null
-                       && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.state == 'live'
-                       && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.type == 'wordcloud'
-                       && exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/participants/$(request.auth.uid))
-                       && request.resource.data.text is string
-                       && request.resource.data.text.size() <= 120
-                       && request.resource.data.normalized == wordId;
+
+          // The same folding as normalizeWord() in src/lib/wordcloud.ts,
+          // so the text a projector shows is always the word its id counts.
+          // Rules have no NFD: accented letters are listed one by one, and
+          // are replaced before lower() so no step depends on how it treats
+          // them. tests/rules/wordcloud-words.test.ts checks the parity.
+          function foldWord(text) {
+            return text
+              .replace('[\\x{0300}-\\x{036F}]', '')
+              .replace('[ÀÁÂÃÄÅàáâãäåĀāĂăĄą]', 'a')
+              .replace('[ÇçĆćĈĉĊċČč]', 'c')
+              .replace('[Ďď]', 'd')
+              .replace('[ÈÉÊËèéêëĒēĔĕĖėĘęĚě]', 'e')
+              .replace('[ĜĝĞğĠġĢģ]', 'g')
+              .replace('[Ĥĥ]', 'h')
+              .replace('[ÌÍÎÏìíîïĨĩĪīĬĭĮįİ]', 'i')
+              .replace('[Ĵĵ]', 'j')
+              .replace('[Ķķ]', 'k')
+              .replace('[ĹĺĻļĽľ]', 'l')
+              .replace('[ÑñŃńŅņŇň]', 'n')
+              .replace('[ÒÓÔÕÖòóôõöŌōŎŏŐő]', 'o')
+              .replace('[ŔŕŖŗŘř]', 'r')
+              .replace('[ŚśŜŝŞşŠš]', 's')
+              .replace('[ŢţŤť]', 't')
+              .replace('[ÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲų]', 'u')
+              .replace('[Ŵŵ]', 'w')
+              .replace('[ÝýÿŶŷŸ]', 'y')
+              .replace('[ŹźŻżŽž]', 'z')
+              .lower()
+              .replace('[^a-z0-9 ]+', ' ')
+              .replace(' +', ' ')
+              .trim();
+          }
+
+          function isShownAs(text) {
+            return text is string
+              && text.size() <= 60
+              && foldWord(text) == wordId;
+          }
+
+          // Authenticated participants of a live wordcloud instance.
+          function canSubmitWord() {
+            return request.auth != null
+              && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.state == 'live'
+              && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.type == 'wordcloud'
+              && exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/participants/$(request.auth.uid));
+          }
+
+          // A client may only say when it submitted, never invent a time.
+          function timestampsAreServerTime(written) {
+            return (!written.hasAny(['lastSubmittedAt'])
+                    || request.resource.data.lastSubmittedAt == request.time)
+              && (!written.hasAny(['firstSubmittedAt'])
+                  || request.resource.data.firstSubmittedAt == request.time);
+          }
+
+          // Doc id equals the normalized text, so duplicates collapse into a
+          // single counter. `hidden` and the other moderation fields are
+          // written only by the API (Admin SDK), so neither rule lists them.
+          allow create: if canSubmitWord()
+            && request.resource.data.keys().hasOnly(
+                 ['text', 'normalized', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
+            && wordId.size() <= 60
+            && wordId.matches('[a-z0-9]+( [a-z0-9]+)*')
+            && request.resource.data.normalized == wordId
+            && isShownAs(request.resource.data.text)
+            && request.resource.data.count == 1
+            && timestampsAreServerTime(request.resource.data.keys().toSet());
+
+          // A repeat adds exactly one. The client also resends its own
+          // spelling of the word and both timestamps.
+          allow update: if canSubmitWord()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                 ['text', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
+            && request.resource.data.count == resource.data.count + 1
+            && (request.resource.data.text == resource.data.text
+                || isShownAs(request.resource.data.text))
+            && timestampsAreServerTime(
+                 request.resource.data.diff(resource.data).affectedKeys());
+
+          allow delete: if false;
         }
         match /aggregates/{docId} {
           allow read: if true;
