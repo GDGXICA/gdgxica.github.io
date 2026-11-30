@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   getAllMock: vi.fn(),
   batchMock: vi.fn(),
   loggerWarnMock: vi.fn(),
+  readPublishedEventMock: vi.fn(),
 }));
 
 vi.mock("firebase-admin", () => ({
@@ -33,6 +34,11 @@ vi.mock("firebase-functions", () => ({
 
 vi.mock("firebase-admin/firestore", () => ({
   FieldValue: { serverTimestamp: () => SERVER_TS },
+}));
+
+vi.mock("../services/credentialConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/credentialConfig")>()),
+  readPublishedEvent: mocks.readPublishedEventMock,
 }));
 
 vi.mock("../utils/audit", () => ({
@@ -60,6 +66,7 @@ import {
   sendReminders,
   setBevyStatus,
 } from "./credentials";
+import { EventDataUnavailable } from "../services/credentialConfig";
 import { MASCOT_IDS } from "../services/credentialSequence";
 import type { AuthenticatedRequest } from "../middleware/auth";
 
@@ -72,7 +79,27 @@ const {
   getAllMock,
   batchMock,
   loggerWarnMock,
+  readPublishedEventMock,
 } = mocks;
+
+/** What the data repo publishes about the event. */
+function published(
+  credential: {
+    enabled?: boolean;
+    groupLetters?: string[];
+    maxCredentials?: number;
+  } = {}
+) {
+  return {
+    title: "DevFest ICA 2026",
+    registrationUrl: null,
+    credential: {
+      enabled: credential.enabled ?? true,
+      groupLetters: credential.groupLetters ?? ["A", "B", "C", "D"],
+      maxCredentials: credential.maxCredentials,
+    },
+  };
+}
 
 // A real minimal JPEG: SOI + APP0 header. Enough for the magic-byte check.
 const JPEG_BYTES = Buffer.from([
@@ -181,21 +208,14 @@ function setupFirestore(
     }),
   };
 
+  readPublishedEventMock.mockResolvedValue(
+    published({
+      groupLetters: options.groupLetters,
+      maxCredentials: options.maxCredentials,
+    })
+  );
+
   const eventDoc = {
-    get: vi.fn(() =>
-      Promise.resolve({
-        data: () => ({
-          credential:
-            options.groupLetters === undefined
-              ? undefined
-              : {
-                  enabled: true,
-                  group_letters: options.groupLetters,
-                  max_credentials: options.maxCredentials,
-                },
-        }),
-      })
-    ),
     collection: vi.fn((name: string) => {
       if (name === "credentialMeta") {
         return { doc: vi.fn(() => ({ __kind: "counter" })) };
@@ -362,22 +382,6 @@ describe("createCredential — sequence assignment", () => {
     expect(h.created).toHaveLength(1);
     expect(h.created[0].sequenceNumber).toBe(10);
     expect(h.counterWrites).toEqual([{ nextSequence: 10 }]);
-  });
-
-  it("falls back to default letters when the event has no config", async () => {
-    // A misconfigured event must not be able to reject a registration.
-    const h = setupFirestore({ groupLetters: undefined });
-    const res = buildRes();
-    await createCredential(buildReq(VALID_BODY), res);
-
-    expect(h.created[0].groupLetter).toBe("A");
-    expect(res.__body).toMatchObject({ success: true });
-  });
-
-  it("falls back to default letters when the letter array is empty", async () => {
-    const h = setupFirestore({ groupLetters: [] });
-    await createCredential(buildReq(VALID_BODY), buildRes());
-    expect(h.created[0].groupLetter).toBe("A");
   });
 
   it("returns the existing credential when the same submission is retried", async () => {
@@ -609,13 +613,16 @@ describe("createCredential — failures", () => {
 
 describe("attachCredentialImage", () => {
   /** Wires a single credential document with the given owner. */
-  function setupCredential(createdByUid: string | null) {
+  function setupCredential(
+    createdByUid: string | null,
+    stored: Record<string, unknown> = {}
+  ) {
     const updates: Record<string, unknown>[] = [];
     const docRef = {
       get: vi.fn(() =>
         Promise.resolve({
           exists: createdByUid !== null,
-          data: () => (createdByUid ? { createdByUid } : undefined),
+          data: () => (createdByUid ? { createdByUid, ...stored } : undefined),
         })
       ),
       update: vi.fn((data: Record<string, unknown>) => {
@@ -687,6 +694,16 @@ describe("attachCredentialImage", () => {
     );
     expect(res.__status).toBe(400);
     expect(saveCredentialImagesMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a new card once the photo was taken down", async () => {
+    const h = setupCredential("anon-uid-1", { photoStatus: "removed" });
+    const res = buildRes();
+    await attachCredentialImage(imageReq(), res);
+
+    expect(res.__status).toBe(409);
+    expect(saveCredentialImagesMock).not.toHaveBeenCalled();
+    expect(h.updates).toHaveLength(0);
   });
 
   it("reports a failed upload instead of claiming success", async () => {
@@ -785,20 +802,77 @@ describe("createCredential — per-event cap", () => {
     expect(res.__body).toMatchObject({ success: true });
     expect(h.created[0].sequenceNumber).toBe(100000);
   });
+});
 
-  it("treats a zero cap as unlimited, not as closed", async () => {
-    // A missing field and a zero must not mean opposite things; zero
-    // reading as "issue nothing" would silently close registration.
-    const h = setupFirestore({
-      groupLetters: ["A"],
-      maxCredentials: 0,
-      counterValues: [10],
-    });
+describe("createCredential — registration gate", () => {
+  it.each([
+    ["is not published", null],
+    ["has credentials turned off", published({ enabled: false })],
+  ])("403s when the event %s, writing nothing", async (_name, event) => {
+    const h = setupFirestore();
+    readPublishedEventMock.mockResolvedValue(event);
     const res = buildRes();
     await createCredential(buildReq(VALID_BODY), res);
 
+    expect(res.__status).toBe(403);
+    expect(runTransactionMock).not.toHaveBeenCalled();
+    expect(h.created).toHaveLength(0);
+    expect(saveCredentialImagesMock).not.toHaveBeenCalled();
+    expect(writeAuditLogMock).not.toHaveBeenCalled();
+  });
+
+  it("asks about the event in the URL", async () => {
+    setupFirestore();
+    await createCredential(buildReq(VALID_BODY), buildRes());
+    expect(readPublishedEventMock).toHaveBeenCalledWith("devfest-2026");
+  });
+
+  it("503s with a retry message when the event cannot be read", async () => {
+    const h = setupFirestore();
+    readPublishedEventMock.mockRejectedValue(
+      new EventDataUnavailable("events/index.json")
+    );
+    const res = buildRes();
+    await createCredential(buildReq(VALID_BODY), res);
+
+    expect(res.__status).toBe(503);
+    expect((res.__body as { error: string }).error).toMatch(/inténtalo/i);
+    expect(h.created).toHaveLength(0);
+  });
+});
+
+describe("createCredential — replay after a take-down", () => {
+  /** Replays the original request against a record whose photo was removed. */
+  async function replay(body: Record<string, unknown>) {
+    const first = setupFirestore();
+    await createCredential(buildReq(body), buildRes());
+    saveCredentialImagesMock.mockClear();
+
+    const h = setupFirestore({
+      existingCredential: {
+        ...first.created[0],
+        photoStatus: "removed",
+        photoPath: null,
+        credentialImagePath: null,
+      },
+    });
+    const res = buildRes();
+    await createCredential(buildReq(body), res);
+    return { h, res };
+  }
+
+  it("does not upload the photo or the card again", async () => {
+    const { h, res } = await replay({
+      ...VALID_BODY,
+      avatarKind: "photo",
+      mascotId: null,
+      photoDataUrl: JPEG_DATA_URL,
+      credentialImageDataUrl: JPEG_DATA_URL,
+    });
+
     expect(res.__body).toMatchObject({ success: true });
-    expect(h.created).toHaveLength(1);
+    expect(saveCredentialImagesMock).not.toHaveBeenCalled();
+    expect(h.updates).toHaveLength(0);
   });
 });
 

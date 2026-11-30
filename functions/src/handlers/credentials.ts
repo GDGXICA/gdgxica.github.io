@@ -5,6 +5,10 @@ import { logger } from "firebase-functions";
 import { FieldValue } from "firebase-admin/firestore";
 import { writeAuditLog } from "../utils/audit";
 import { singleLineHeader } from "../utils/headers";
+import {
+  EventDataUnavailable,
+  readPublishedEvent,
+} from "../services/credentialConfig";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { safeError } from "../middleware/validate";
 import {
@@ -40,17 +44,6 @@ import type {
 // decodes to, which is what actually reaches the bucket.
 const MAX_PHOTO_BYTES = 230_000;
 const MAX_CREDENTIAL_BYTES = 480_000;
-
-// Fallback when the event JSON carries no letter set. The loader already
-// substitutes defaults, so reaching this means something upstream is
-// misconfigured — and a degraded letter beats a rejected registration.
-const DEFAULT_GROUP_LETTERS = ["A", "B", "C", "D"];
-
-interface EventCredentialConfig {
-  enabled?: boolean;
-  group_letters?: string[];
-  max_credentials?: number;
-}
 
 /**
  * Thrown inside the credential transaction when the event's cap is full.
@@ -90,10 +83,20 @@ export async function createCredential(req: Request, res: Response) {
     const user = (req as AuthenticatedRequest).user;
     const body = req.body as CredentialCreateInput;
 
+    // This route takes anonymous callers and sends mail, so it only works
+    // for an event that publishes itself as accepting registrations.
+    const event = await readPublishedEvent(slug);
+    if (!event?.credential.enabled) {
+      res.status(403).json({
+        success: false,
+        error: "El registro de credenciales no está abierto para este evento.",
+      });
+      return;
+    }
+    const { groupLetters: letters, maxCredentials } = event.credential;
+
     const db = admin.firestore();
     const eventRef = db.collection("events").doc(slug);
-
-    const { letters, maxCredentials } = await readCredentialConfig(eventRef);
 
     // Decode before the transaction so a malformed image is rejected
     // without burning a sequence number. We only verify the container's
@@ -128,6 +131,7 @@ export async function createCredential(req: Request, res: Response) {
     let groupLetter = letters[0] ?? "A";
     let created = false;
     let existingPhotoPath: string | null = null;
+    let photoTakenDown = false;
 
     await db.runTransaction(async (tx) => {
       const existingSnap = await tx.get(credentialRef);
@@ -142,6 +146,7 @@ export async function createCredential(req: Request, res: Response) {
         sequenceNumber = Number(existing.sequenceNumber) || 0;
         groupLetter = String(existing.groupLetter || letters[0] || "A");
         existingPhotoPath = (existing.photoPath as string | null) ?? null;
+        photoTakenDown = existing.photoStatus === "removed";
         return;
       }
 
@@ -234,7 +239,12 @@ export async function createCredential(req: Request, res: Response) {
     });
 
     // Outside the transaction on purpose (see saveCredentialImages).
-    if ((photo && (created || !existingPhotoPath)) || credentialImage) {
+    // A replay still carries the original images, and a take-down empties
+    // photoPath, so without this check it would put them back.
+    if (
+      !photoTakenDown &&
+      ((photo && (created || !existingPhotoPath)) || credentialImage)
+    ) {
       const paths = await saveCredentialImages(slug, credentialRef.id, {
         photo,
         credential: credentialImage,
@@ -288,6 +298,14 @@ export async function createCredential(req: Request, res: Response) {
       });
       return;
     }
+    if (err instanceof EventDataUnavailable) {
+      res.status(503).json({
+        success: false,
+        error:
+          "No pudimos verificar el evento. Inténtalo de nuevo en unos minutos.",
+      });
+      return;
+    }
     if (err instanceof CredentialSubmissionConflict) {
       res.status(409).json({
         success: false,
@@ -310,30 +328,6 @@ function fingerprintSubmission(body: CredentialCreateInput): string {
   return createHash("sha256")
     .update(JSON.stringify({ ...body, submissionId: undefined }))
     .digest("hex");
-}
-
-/**
- * Credential settings configured on the event document in the data repo.
- *
- * A missing event or a missing block is not an error here: the route only
- * exists for events whose page was built with the feature enabled, and
- * falling back keeps a misconfiguration from rejecting registrations.
- */
-async function readCredentialConfig(
-  eventRef: admin.firestore.DocumentReference
-): Promise<{ letters: string[]; maxCredentials: number | undefined }> {
-  const snap = await eventRef.get();
-  const config = snap.data()?.credential as EventCredentialConfig | undefined;
-  const letters = config?.group_letters;
-
-  // An absent or non-positive cap means unlimited. A zero would otherwise
-  // read as "issue nothing", which is never what a missing field means and
-  // would silently close registration.
-  const cap = config?.max_credentials;
-  return {
-    letters: letters && letters.length > 0 ? letters : DEFAULT_GROUP_LETTERS,
-    maxCredentials: typeof cap === "number" && cap > 0 ? cap : undefined,
-  };
 }
 
 /**
@@ -373,6 +367,15 @@ export async function attachCredentialImage(req: Request, res: Response) {
 
     if (snap.data()?.createdByUid !== user.uid) {
       res.status(403).json({ success: false, error: "No autorizado" });
+      return;
+    }
+
+    // The card is composed from the photo, so it stays down with it.
+    if (snap.data()?.photoStatus === "removed") {
+      res.status(409).json({
+        success: false,
+        error: "La foto de esta credencial fue retirada.",
+      });
       return;
     }
 

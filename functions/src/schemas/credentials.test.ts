@@ -41,6 +41,40 @@ function firstIssuePath(input: unknown): string {
 }
 
 describe("credentialCreateSchema", () => {
+  // The first name opens the credential email, where a link in it would be
+  // sent from our address.
+  describe("names", () => {
+    it.each([
+      "https://example.test/premio",
+      "Entra a www.example.test",
+      "example.com/premio",
+      "Reclama en premios-gdg.xyz",
+      "hxxp://example",
+    ])("rejects the link in %j", (name) => {
+      for (const field of ["firstName", "lastName"]) {
+        const r = credentialCreateSchema.safeParse({ ...VALID, [field]: name });
+        expect(r.success).toBe(false);
+      }
+    });
+
+    it.each([
+      "José",
+      "María-José",
+      "Ma. José",
+      "J.C.",
+      "Juan Jr.",
+      "O'Connor",
+      "de la Cruz",
+      "Ana.Lucía",
+      "Quispe Mamani",
+    ])("accepts %j", (name) => {
+      for (const field of ["firstName", "lastName"]) {
+        const r = credentialCreateSchema.safeParse({ ...VALID, [field]: name });
+        expect(r.success).toBe(true);
+      }
+    });
+  });
+
   it("accepts a valid mascot submission", () => {
     expect(credentialCreateSchema.safeParse(VALID).success).toBe(true);
   });

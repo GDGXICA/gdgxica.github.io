@@ -42,14 +42,27 @@ export const MAX_CREDENTIAL_DATAURL_CHARS = 620_000;
  */
 export const KNOWN_POLICY_VERSIONS = ["2026-08-01"] as const;
 
+// The first name opens the credential email, and mail clients turn anything
+// that looks like an address into a link. The domain form needs two or more
+// characters before a known suffix, so initials such as "J.C." still pass.
+const LINK_RE =
+  /:\/\/|\bwww\.|[a-z0-9-]{2,}\.(?:com|net|org|info|xyz|top|io|ly|app|pe|ru|me|co)(?![a-z0-9\u00c0-\u017f])/i;
+
+const personName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(60)
+  .refine((name) => !LINK_RE.test(name), "El nombre no puede incluir enlaces");
+
 export const credentialCreateSchema = z
   .object({
     // Generated once per submit attempt and reused on network retries. This
     // prevents a lost response from consuming a second sequence number while
     // still allowing an attendee to deliberately create a corrected card.
     submissionId: z.string().uuid(),
-    firstName: z.string().trim().min(1).max(60),
-    lastName: z.string().trim().min(1).max(60),
+    firstName: personName,
+    lastName: personName,
     dni: z.string().trim().regex(DNI_RE),
     email: z.string().trim().toLowerCase().email().max(254),
     company: z.string().trim().max(120).default(""),
