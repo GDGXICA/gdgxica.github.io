@@ -172,6 +172,8 @@ interface Harness {
   counterWrites: Record<string, unknown>[];
   updates: Record<string, unknown>[];
   credentialId: string;
+  /** Set to have later reads see a moderator's take-down. */
+  takenDown: boolean;
 }
 
 /**
@@ -194,6 +196,7 @@ function setupFirestore(
     counterWrites: [],
     updates: [],
     credentialId: "cred-abc123",
+    takenDown: false,
   };
 
   const counterValues = options.counterValues ?? [undefined];
@@ -229,8 +232,9 @@ function setupFirestore(
   }));
 
   runTransactionMock.mockImplementation(
-    async (fn: (tx: unknown) => Promise<void>) => {
+    async (fn: (tx: unknown) => Promise<unknown>) => {
       const total = options.attempts ?? 1;
+      let result: unknown;
       for (let i = 0; i < total; i++) {
         const value =
           counterValues[Math.min(attempt, counterValues.length - 1)];
@@ -240,7 +244,10 @@ function setupFirestore(
             ref?.__kind === "credential"
               ? Promise.resolve({
                   exists: Boolean(options.existingCredential),
-                  data: () => options.existingCredential,
+                  data: () =>
+                    harness.takenDown
+                      ? { photoStatus: "removed" }
+                      : options.existingCredential,
                 })
               : Promise.resolve({
                   exists: value !== undefined,
@@ -253,11 +260,14 @@ function setupFirestore(
           create: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
             harness.created.push(data);
           }),
+          update: vi.fn((_ref: unknown, data: Record<string, unknown>) => {
+            harness.updates.push(data);
+          }),
         };
         // Only the final attempt's writes count, mirroring how Firestore
         // discards the writes of a retried transaction.
         if (i === total - 1) {
-          await fn(tx);
+          result = await fn(tx);
         } else {
           harness.created.length = 0;
           harness.counterWrites.length = 0;
@@ -266,6 +276,7 @@ function setupFirestore(
           harness.counterWrites.length = 0;
         }
       }
+      return result;
     }
   );
 
@@ -619,6 +630,7 @@ describe("attachCredentialImage", () => {
   ) {
     const updates: Record<string, unknown>[] = [];
     const docRef = {
+      id: "cred-abc123",
       get: vi.fn(() =>
         Promise.resolve({
           exists: createdByUid !== null,
@@ -635,6 +647,15 @@ describe("attachCredentialImage", () => {
         collection: vi.fn(() => ({ doc: vi.fn(() => docRef) })),
       })),
     }));
+    runTransactionMock.mockImplementation(
+      async (fn: (tx: unknown) => Promise<unknown>) =>
+        fn({
+          get: () => docRef.get(),
+          update: (_ref: unknown, data: Record<string, unknown>) => {
+            updates.push(data);
+          },
+        })
+    );
     return { updates, docRef };
   }
 
@@ -704,6 +725,30 @@ describe("attachCredentialImage", () => {
     expect(res.__status).toBe(409);
     expect(saveCredentialImagesMock).not.toHaveBeenCalled();
     expect(h.updates).toHaveLength(0);
+  });
+
+  it("removes the card if a take-down lands while it uploads", async () => {
+    const stored: Record<string, unknown> = {};
+    const h = setupCredential("anon-uid-1", stored);
+    h.docRef.get.mockImplementation(() =>
+      Promise.resolve({
+        exists: true,
+        data: () => ({ createdByUid: "anon-uid-1", ...stored }),
+      })
+    );
+    saveCredentialImagesMock.mockImplementation(async () => {
+      stored.photoStatus = "removed";
+      return { photoPath: null, credentialImagePath: "credentials/x.jpg" };
+    });
+    const res = buildRes();
+    await attachCredentialImage(imageReq(), res);
+
+    expect(res.__status).toBe(409);
+    expect(h.updates).toHaveLength(0);
+    expect(deleteCredentialImagesMock).toHaveBeenCalledWith(
+      "devfest-2026",
+      "cred-abc123"
+    );
   });
 
   it("reports a failed upload instead of claiming success", async () => {
@@ -876,6 +921,36 @@ describe("createCredential — replay after a take-down", () => {
   });
 });
 
+describe("createCredential — take-down during the upload", () => {
+  it("keeps the registration but not the images", async () => {
+    const h = setupFirestore();
+    saveCredentialImagesMock.mockImplementation(async () => {
+      h.takenDown = true;
+      return {
+        photoPath: "credentials/photo.jpg",
+        credentialImagePath: null,
+      };
+    });
+    const res = buildRes();
+    await createCredential(
+      buildReq({
+        ...VALID_BODY,
+        avatarKind: "photo",
+        mascotId: null,
+        photoDataUrl: JPEG_DATA_URL,
+      }),
+      res
+    );
+
+    expect(res.__body).toMatchObject({ success: true });
+    expect(h.updates).toHaveLength(0);
+    expect(deleteCredentialImagesMock).toHaveBeenCalledWith(
+      "devfest-2026",
+      "cred-abc123"
+    );
+  });
+});
+
 describe("setBevyStatus", () => {
   it("returns 404 for a credential that is not there", async () => {
     setupCredentialDoc(null);
@@ -959,6 +1034,24 @@ describe("moderatePhoto — approve", () => {
 });
 
 describe("moderatePhoto — remove", () => {
+  // An upload already in flight can land between the delete and the flag.
+  it("deletes again once the record says removed", async () => {
+    const { docRef } = setupCredentialDoc({ photoStatus: "pending_review" });
+    const steps: string[] = [];
+    deleteCredentialImagesMock.mockImplementation(async () => {
+      steps.push("delete");
+    });
+    docRef.update.mockImplementation(async () => {
+      steps.push("mark");
+    });
+    await moderatePhoto(
+      opReq({ action: "remove", reason: "inapropiada" }),
+      buildRes()
+    );
+
+    expect(steps).toEqual(["delete", "mark", "delete"]);
+  });
+
   it("returns 404 for a credential that is not there", async () => {
     setupCredentialDoc(null);
     const res = buildRes();

@@ -43,17 +43,23 @@ export const MAX_CREDENTIAL_DATAURL_CHARS = 620_000;
 export const KNOWN_POLICY_VERSIONS = ["2026-08-01"] as const;
 
 // The first name opens the credential email, and mail clients turn anything
-// that looks like an address into a link. The domain form needs two or more
-// characters before a known suffix, so initials such as "J.C." still pass.
-const LINK_RE =
-  /:\/\/|\bwww\.|[a-z0-9-]{2,}\.(?:com|net|org|info|xyz|top|io|ly|app|pe|ru|me|co)(?![a-z0-9\u00c0-\u017f])/i;
+// that looks like an address into a link. A list of known suffixes cannot
+// keep up with the ones that exist, so this says what a name may contain.
+const NAME_CHARS_RE = /^[\p{L}\p{M}\p{Zs}.'’´`-]+$/u;
+
+// A period may end the name, precede a space, or separate initials such as
+// "J.C.". Anything longer straight after it reads as a domain.
+const DOTTED_WORD_RE = /\.(?!$|\p{Zs}|\p{L}\p{M}*(?:$|\p{Zs}|\.))/u;
 
 const personName = z
   .string()
   .trim()
   .min(1)
   .max(60)
-  .refine((name) => !LINK_RE.test(name), "El nombre no puede incluir enlaces");
+  .refine(
+    (name) => NAME_CHARS_RE.test(name) && !DOTTED_WORD_RE.test(name),
+    "El nombre solo admite letras, espacios, apóstrofos, guiones e iniciales"
+  );
 
 export const credentialCreateSchema = z
   .object({

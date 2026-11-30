@@ -50,6 +50,16 @@ describe("credentialCreateSchema", () => {
       "example.com/premio",
       "Reclama en premios-gdg.xyz",
       "hxxp://example",
+      "t.me/premio",
+      "t.me",
+      "Entra a premio.click",
+      "ejemplo.site",
+      "Ana.Lucía",
+      "ejemplo\u3002com",
+      "ejemplo\uff0ecom",
+      "premio@ejemplo",
+      "Gana 100 soles",
+      "Ana\nPérez",
     ])("rejects the link in %j", (name) => {
       for (const field of ["firstName", "lastName"]) {
         const r = credentialCreateSchema.safeParse({ ...VALID, [field]: name });
@@ -65,8 +75,12 @@ describe("credentialCreateSchema", () => {
       "Juan Jr.",
       "O'Connor",
       "de la Cruz",
-      "Ana.Lucía",
       "Quispe Mamani",
+      "O\u2019Brien",
+      "Zoë",
+      "Nguyễn",
+      "Jose\u0301",
+      "J. C",
     ])("accepts %j", (name) => {
       for (const field of ["firstName", "lastName"]) {
         const r = credentialCreateSchema.safeParse({ ...VALID, [field]: name });

@@ -250,10 +250,9 @@ export async function createCredential(req: Request, res: Response) {
         credential: credentialImage,
       });
       if (paths.photoPath || paths.credentialImagePath) {
-        await credentialRef.update({
+        await recordImagePaths(credentialRef, slug, {
           photoPath: paths.photoPath,
           credentialImagePath: paths.credentialImagePath,
-          updatedAt: FieldValue.serverTimestamp(),
         });
       }
     }
@@ -324,6 +323,33 @@ export async function createCredential(req: Request, res: Response) {
   }
 }
 
+/**
+ * Records uploaded images, unless the photo was taken down while they were
+ * uploading. The check and the write share a transaction; a take-down that
+ * got in first means the objects just written have to go too.
+ */
+async function recordImagePaths(
+  ref: admin.firestore.DocumentReference,
+  slug: string,
+  paths: Record<string, string | null>
+): Promise<boolean> {
+  const kept = await admin.firestore().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (snap.data()?.photoStatus === "removed") return false;
+    tx.update(ref, { ...paths, updatedAt: FieldValue.serverTimestamp() });
+    return true;
+  });
+  if (!kept) await deleteCredentialImages(slug, ref.id);
+  return kept;
+}
+
+function respondPhotoRemoved(res: Response) {
+  res.status(409).json({
+    success: false,
+    error: "La foto de esta credencial fue retirada.",
+  });
+}
+
 function fingerprintSubmission(body: CredentialCreateInput): string {
   return createHash("sha256")
     .update(JSON.stringify({ ...body, submissionId: undefined }))
@@ -372,10 +398,7 @@ export async function attachCredentialImage(req: Request, res: Response) {
 
     // The card is composed from the photo, so it stays down with it.
     if (snap.data()?.photoStatus === "removed") {
-      res.status(409).json({
-        success: false,
-        error: "La foto de esta credencial fue retirada.",
-      });
+      respondPhotoRemoved(res);
       return;
     }
 
@@ -398,10 +421,13 @@ export async function attachCredentialImage(req: Request, res: Response) {
       return;
     }
 
-    await ref.update({
+    const kept = await recordImagePaths(ref, slug, {
       credentialImagePath: paths.credentialImagePath,
-      updatedAt: FieldValue.serverTimestamp(),
     });
+    if (!kept) {
+      respondPhotoRemoved(res);
+      return;
+    }
 
     // Endpoint público, sobre el mismo token anónimo que la creación, y escribe
     // bytes en Storage: es la única mutación pública que subía un archivo sin
@@ -538,6 +564,9 @@ export async function moderatePhoto(req: Request, res: Response) {
         // someone a volunteer already transcribed.
         updatedAt: FieldValue.serverTimestamp(),
       });
+      // Catches an upload that landed after the first delete. Any later one
+      // sees "removed" and deletes what it wrote (see recordImagePaths).
+      await deleteCredentialImages(slug, id);
     }
 
     await writeAuditLog(
