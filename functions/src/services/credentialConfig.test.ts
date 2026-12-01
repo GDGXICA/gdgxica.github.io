@@ -43,6 +43,8 @@ function publish(event: Record<string, unknown>) {
 
 const OPEN = {
   title: "DevFest ICA 2026",
+  date: "2026-11-28T09:00:00",
+  end_time: "01:30 PM",
   registration_url: "https://gdg.community.dev/devfest",
   credential: {
     enabled: true,
@@ -64,6 +66,7 @@ describe("readPublishedEvent", () => {
     await expect(loader()(SLUG)).resolves.toEqual({
       title: "DevFest ICA 2026",
       registrationUrl: "https://gdg.community.dev/devfest",
+      endsAt: Date.parse("2026-11-28T13:30:00-05:00"),
       credential: {
         enabled: true,
         groupLetters: ["A", "Q", "I", "C"],
