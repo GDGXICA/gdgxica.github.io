@@ -6,12 +6,15 @@ import { CloseIcon, UploadIcon } from "../icons";
 import { LOCAL_STORAGE_ALIAS_KEY } from "../types";
 import { MyPhotosList } from "./MyPhotosList";
 import { clientRequestIdFor, prepareMuralPhoto } from "./prepareMuralPhoto";
+import { useHasEnded } from "./useHasEnded";
 import { useMuralSettings } from "./useMuralSettings";
 import { useMyMuralPhotos } from "./useMyMuralPhotos";
 
 interface Props {
   slug: string;
   headline: string;
+  /** When the event ends, ISO 8601. Uploads close from then on. */
+  endsAt?: string | null;
 }
 
 type Phase = "init" | "ready" | "working" | "blocked";
@@ -33,7 +36,7 @@ function writeStoredAlias(key: string, value: string): boolean {
   }
 }
 
-export function MuralUploadRoot({ slug, headline }: Props) {
+export function MuralUploadRoot({ slug, headline, endsAt }: Props) {
   const [phase, setPhase] = useState<Phase>("init");
   const [uid, setUid] = useState<string | null>(null);
   const [alias, setAlias] = useState("");
@@ -203,7 +206,8 @@ export function MuralUploadRoot({ slug, headline }: Props) {
   }, [slug, removalTarget, removalNote]);
 
   const loadingView = phase === "init" || settingsLoading;
-  const open = settings.state === "open";
+  const ended = useHasEnded(endsAt);
+  const open = !ended && settings.state === "open";
   const canUpload = open && phase === "ready" && left > 0 && consent;
 
   function handleDrop(e: React.DragEvent<HTMLDivElement>) {
@@ -247,9 +251,11 @@ export function MuralUploadRoot({ slug, headline }: Props) {
           </p>
         ) : !open ? (
           <p className="rounded-2xl border border-dashed border-(--line-strong) px-6 py-10 text-center text-(--muted)">
-            {settings.state === "paused"
-              ? "Las subidas están en pausa un momento."
-              : "Las subidas al mural están cerradas."}
+            {ended
+              ? "El evento ya terminó, así que las subidas al mural están cerradas. ¡Gracias por participar!"
+              : settings.state === "paused"
+                ? "Las subidas están en pausa un momento."
+                : "Las subidas al mural están cerradas."}
           </p>
         ) : (
           <div
