@@ -2,6 +2,7 @@
 import { getCollection } from "astro:content";
 import Layout from "@/layouts/Layout.astro";
 import { MuralUploadRoot } from "@/components/react/event/mural/MuralUploadRoot";
+import { eventEndISO } from "@/utils/eventStatus";
 
 export async function getStaticPaths() {
   const events = await getCollection("events");
@@ -23,7 +24,12 @@ const mural = event.data.mural!;
   <main class="subir">
     <div class="subir__grid-bg" aria-hidden="true"></div>
     <div class="n-container">
-      <MuralUploadRoot client:load slug={event.id} headline={mural.headline} />
+      <MuralUploadRoot
+        client:load
+        slug={event.id}
+        headline={mural.headline}
+        endsAt={eventEndISO(event.data)}
+      />
     </div>
   </main>
 </Layout>

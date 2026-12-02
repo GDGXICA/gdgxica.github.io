@@ -7,7 +7,9 @@ import {
   GMAIL_APP_PASSWORD,
   RESEND_API_KEY,
   RESEND_FROM,
+  GITHUB_TOKEN,
 } from "../config";
+import { readPublishedEvent } from "../services/credentialConfig";
 import { writeAuditLog } from "../utils/audit";
 import { sendCredentialEmail } from "../services/credentialEmail";
 import { readCredentialImage } from "../services/credentialStorage";
@@ -49,7 +51,14 @@ export const drainCredentialEmails = onSchedule(
     timeZone: "America/Lima",
     // Both transports declare their secrets: which one is used is a
     // runtime setting, so the function must be able to reach either.
-    secrets: [GMAIL_USER, GMAIL_APP_PASSWORD, RESEND_API_KEY, RESEND_FROM],
+    // GITHUB_TOKEN reads the event's name and link from the data repo.
+    secrets: [
+      GMAIL_USER,
+      GMAIL_APP_PASSWORD,
+      RESEND_API_KEY,
+      RESEND_FROM,
+      GITHUB_TOKEN,
+    ],
     timeoutSeconds: 540,
     memory: "512MiB",
   },
@@ -118,9 +127,8 @@ export const drainCredentialEmails = onSchedule(
         await sendCredentialEmail({
           to: data.email ?? "",
           firstName: data.firstName ?? "",
-          eventName: await readEventName(db, eventSlug),
+          ...(await readEventDetails(eventSlug)),
           groupLetter: data.groupLetter ?? "",
-          registrationUrl: await readRegistrationUrl(db, eventSlug),
           image,
           // Mapped explicitly rather than cast: an unknown value must
           // fall back to the credential email, never be passed through.
@@ -237,23 +245,17 @@ async function claim(
   }
 }
 
-async function readEventName(
-  db: admin.firestore.Firestore,
+/**
+ * What the email says about the event. Never throws: a message with a plainer
+ * title beats one that burns its attempts because GitHub was unreachable.
+ */
+async function readEventDetails(
   slug: string
-): Promise<string> {
-  if (!slug) return "GDG ICA";
-  const snap = await db.collection("events").doc(slug).get();
-  return (snap.data()?.title as string | undefined) || slug;
-}
-
-async function readRegistrationUrl(
-  db: admin.firestore.Firestore,
-  slug: string
-): Promise<string> {
-  if (!slug) return SITE_ORIGIN;
-  const snap = await db.collection("events").doc(slug).get();
-  return (
-    (snap.data()?.registration_url as string | undefined) ||
-    `${SITE_ORIGIN}/events/${slug}`
-  );
+): Promise<{ eventName: string; registrationUrl: string }> {
+  const event = slug ? await readPublishedEvent(slug).catch(() => null) : null;
+  const sitePage = slug ? `${SITE_ORIGIN}/events/${slug}` : SITE_ORIGIN;
+  return {
+    eventName: event?.title || slug || "GDG ICA",
+    registrationUrl: event?.registrationUrl || sitePage,
+  };
 }

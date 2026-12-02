@@ -1,24 +1,70 @@
 version: 2
+
+# Groups exist for packages that only work when they move together: on their
+# own, each of those pull requests fails CI. A dependency goes to the first
+# group it matches.
+#
+# The cooldown gives a new release a week to be pulled or patched before it is
+# proposed. It does not delay security updates.
+
 updates:
   - package-ecosystem: npm
     directory: "/"
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      astro:
+        patterns: ["astro", "@astrojs/*"]
+      vitest:
+        patterns: ["vitest", "@vitest/*", "@testing-library/jest-dom"]
+      firebase:
+        patterns: ["firebase", "@firebase/rules-unit-testing"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      tailwind:
+        patterns: ["tailwindcss", "@tailwindcss/vite"]
+      three:
+        patterns: ["three", "@types/three"]
+    ignore:
+      # @firebase/rules-unit-testing 6 needs Node >=24.12 and firebase 13.
+      # Remove both once the project is on Node 24.
+      - dependency-name: "firebase"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@firebase/rules-unit-testing"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: "/functions"
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    groups:
+      typescript-eslint:
+        patterns: ["@typescript-eslint/*"]
     ignore:
       # firebase-admin 14 removed the legacy namespace: admin.firestore and
       # admin.auth are gone (undefined at runtime, not just a type change),
-      # and 21 files under functions/src still reach for them.
+      # and much of functions/src and its tests still reach for them.
       # Patches and minors on 13.x still come through; only the major is
       # held back. Remove this once the modular migration
       # (getFirestore/getAuth from firebase-admin/<service>) lands.
       - dependency-name: "firebase-admin"
+        update-types: ["version-update:semver-major"]
+      # Needs Node >=24.12, like the one at the root.
+      - dependency-name: "@firebase/rules-unit-testing"
+        update-types: ["version-update:semver-major"]
+      # Types follow the runtime, which is moved by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+      # typescript-eslint does not support TypeScript 7 yet.
+      - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
@@ -26,3 +72,10 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      codeql:
+        patterns: ["github/codeql-action*"]
+      osv-scanner:
+        patterns: ["google/osv-scanner-action*"]

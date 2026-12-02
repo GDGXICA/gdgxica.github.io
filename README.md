@@ -15,7 +15,7 @@ Public pages: `/`, `/events`, `/events/[slug]`, `/team`, `/about`, `/sponsors`, 
 
 ## Getting started
 
-Requires Node 22.15.0 and pnpm 10.11.0.
+Requires Node 22.23.5 and pnpm 10.11.0.
 
 ```sh
 pnpm install
