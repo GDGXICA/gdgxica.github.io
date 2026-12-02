@@ -200,7 +200,7 @@ describe("CredentialPage — submission", () => {
     await waitFor(() => expect(mocks.createCredential).toHaveBeenCalled());
     const [slug, payload] = mocks.createCredential.mock.calls[0];
     expect(slug).toBe("devfest-2026");
-    expect(payload.consentPolicyVersion).toBe("2026-08-01");
+    expect(payload.consentPolicyVersion).toBe("2026-12-01");
     expect(payload.consentGdgTerms).toBe(true);
     expect(payload.dni).toBe("12345678");
   });

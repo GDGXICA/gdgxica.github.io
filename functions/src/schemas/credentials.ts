@@ -40,7 +40,7 @@ export const MAX_CREDENTIAL_DATAURL_CHARS = 620_000;
  * can still produce the text of. A client submitting an unknown version
  * is either stale or forged, and both deserve a 400.
  */
-export const KNOWN_POLICY_VERSIONS = ["2026-08-01"] as const;
+export const KNOWN_POLICY_VERSIONS = ["2026-08-01", "2026-12-01"] as const;
 
 // The first name opens the credential email, and mail clients turn anything
 // that looks like an address into a link. A list of known suffixes cannot

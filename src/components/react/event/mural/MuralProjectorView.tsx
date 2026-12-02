@@ -13,6 +13,7 @@ import { useMuralSettings } from "./useMuralSettings";
 import { usePhotoAdmission } from "./usePhotoAdmission";
 import { usePrefersReducedMotion } from "./usePrefersReducedMotion";
 import { useSpotlight } from "./useSpotlight";
+import { useHasEnded } from "./useHasEnded";
 
 interface Props {
   slug: string;
@@ -20,6 +21,8 @@ interface Props {
   headline: string;
   uploadUrl: string;
   qrDataUrl: string;
+  /** When the event ends, ISO 8601. The upload invite goes away from then on. */
+  endsAt?: string | null;
 }
 
 export const IDLE_MS = 3000;
@@ -39,6 +42,7 @@ export function MuralProjectorView({
   headline,
   uploadUrl,
   qrDataUrl,
+  endsAt,
 }: Props) {
   const { photos, loading, synced } = useApprovedMuralPhotos(slug);
   const { settings, loading: settingsLoading } = useMuralSettings(slug);
@@ -53,7 +57,8 @@ export function MuralProjectorView({
   const [qrExpanded, setQrExpanded] = useState(false);
 
   const title = settings.headline || headline || eventName;
-  const invite = settingsLoading ? "none" : settings.state;
+  const ended = useHasEnded(endsAt);
+  const invite = ended ? "closed" : settingsLoading ? "none" : settings.state;
   const displayUrl = uploadUrl.replace(/^https?:\/\//, "");
 
   const wallPhotos = useMemo(
