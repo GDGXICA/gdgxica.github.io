@@ -28,16 +28,20 @@ const metadata = {
       <p class="policy-intro">
         <strong>gdgica.com</strong> es, en su mayor parte, un sitio informativo: puedes
         navegar los eventos, el equipo y la galería sin entregarnos ningún dato. Hay
-        una excepción, y es la razón de esta política: cuando generas tu <strong
+        dos excepciones, y son la razón de esta política: cuando generas tu <strong
           >credencial de asistente</strong
-        > para un evento, sí nos entregas datos personales y sí los almacenamos.
+        > o cuando subes una foto al <a href="#fotos-del-mural"
+          >mural de un evento</a
+        >, sí nos entregas datos personales y sí los almacenamos.
       </p>
 
       <section>
         <h2>Qué datos recopilamos</h2>
         <p>
-          Solo recopilamos datos cuando completas de forma voluntaria el
-          formulario de credencial de un evento. En ese caso guardamos:
+          Cuando completas de forma voluntaria el formulario de credencial de un
+          evento guardamos lo siguiente. Lo que guardamos al subir fotos está en <a
+            href="#fotos-del-mural">Fotos del mural</a
+          >.
         </p>
         <ul>
           <li>Nombre y apellido.</li>
@@ -114,7 +118,7 @@ const metadata = {
       </section>
 
       <section>
-        <h2>Sobre las fotografías</h2>
+        <h2>Sobre las fotografías de tu credencial</h2>
         <p>
           Queremos ser explícitos en esto: tu credencial <strong
             >se compone en tu propio dispositivo</strong
@@ -138,6 +142,61 @@ const metadata = {
       </section>
 
       <section>
+        <h2>Fotos del mural</h2>
+        <p>
+          En algunos eventos puedes subir fotos a un mural. Antes de que salgan
+          de tu dispositivo las volvemos a codificar, y con eso se eliminan sus
+          metadatos EXIF, incluida la ubicación GPS si la tuvieran. Junto con
+          cada foto guardamos:
+        </p>
+        <ul>
+          <li>
+            El nombre que escribas para firmarla, si quieres. Es opcional.
+          </li>
+          <li>La fecha de subida y la de tu confirmación al compartirla.</li>
+          <li>
+            Un identificador de sesión anónimo, para aplicar el límite de fotos
+            por persona y para que puedas pedir que retiremos las tuyas.
+          </li>
+          <li>El motivo, si nos pides retirarla y decides indicarlo.</li>
+        </ul>
+        <p>
+          Una persona de la organización revisa cada foto antes de publicarla. <strong
+            >Las fotos aprobadas son públicas</strong
+          >: se muestran en la pantalla del evento y en su galería en
+          gdgica.com, donde cualquier persona puede verlas y descargarlas, junto
+          con el nombre que hayas escrito.
+        </p>
+        <p>
+          Las almacenamos en <strong>Google Cloud y Firebase</strong>. Las fotos
+          publicadas se conservan como memoria del evento, sin un plazo
+          automático de borrado. El equipo organizador puede guardar copias de
+          respaldo.
+        </p>
+        <p>
+          Las fotos que rechazamos o retiramos dejan de mostrarse y se borran
+          del almacenamiento del sitio. Pueden quedar durante un tiempo en la
+          recuperación de archivos borrados o en copias de respaldo.
+        </p>
+        <h3>Cómo pedir que borremos una foto</h3>
+        <p>
+          Si subiste una foto o apareces en ella, puedes pedir que la borremos.
+          Escribe a <a
+            href={`mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent("Borrar una foto del mural")}`}
+            >{CONTACT_EMAIL}</a
+          > indicando el evento y cómo reconocer la foto: sirve una captura de pantalla.
+          No necesitas explicar el motivo. La retiraremos de la galería y borraremos
+          las copias que conservemos. Responderemos en un plazo máximo de 20 días
+          hábiles. No podemos eliminar las copias que otras personas ya hayan descargado
+          o compartido.
+        </p>
+        <p>
+          Si la subiste tú y sigues usando el mismo navegador, también puedes
+          pedir la retirada desde la página donde la subiste.
+        </p>
+      </section>
+
+      <section>
         <h2>Cuánto tiempo los conservamos</h2>
         <ul>
           <li>
@@ -145,8 +204,13 @@ const metadata = {
             del evento.
           </li>
           <li>
-            Fotografías: hasta <strong>90 días</strong> después del evento, o antes
-            si nos pides eliminarlas.
+            Fotografías de la credencial: hasta <strong>90 días</strong> después del
+            evento, o antes si nos pides eliminarlas.
+          </li>
+          <li>
+            Fotos del mural: tienen sus propias reglas, explicadas en <a
+              href="#fotos-del-mural">Fotos del mural</a
+            >.
           </li>
         </ul>
         <p>
@@ -187,11 +251,12 @@ const metadata = {
           elaboren perfiles de navegación.
         </p>
         <p>
-          Sí existe una excepción técnica: al usar el formulario de credencial o
-          las dinámicas en vivo, Firebase Authentication guarda en tu navegador
-          un identificador de sesión anónimo. Sirve para que el sistema distinga
-          una sesión de otra, no está asociado a tu identidad y no se usa con
-          fines analíticos ni publicitarios.
+          Sí existe una excepción técnica: al usar el formulario de credencial,
+          subir fotos al mural o participar en las dinámicas en vivo, Firebase
+          Authentication guarda en tu navegador un identificador de sesión
+          anónimo. Sirve para que el sistema distinga una sesión de otra, no
+          está asociado a tu identidad y no se usa con fines analíticos ni
+          publicitarios.
         </p>
       </section>
 

@@ -27,7 +27,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
-          node-version: "22.23.2"
+          node-version: "22.23.5"
           cache: pnpm
 
       - name: Setup Java (for Firestore emulator)
@@ -66,3 +66,40 @@ jobs:
 
       - name: Run security rules tests
         run: pnpm test:rules
+
+      # Same data and command as deploy.yml, so a dependency or content
+      # change that breaks the site fails here instead of after the merge.
+      - name: Fetch gdg-ica-data
+        run: |
+          git clone --depth 1 https://github.com/GDGXICA/gdg-ica-data.git /tmp/gdg-data
+          cp -r /tmp/gdg-data/images/* public/
+
+      - name: Build site
+        env:
+          GDG_DATA_LOCAL_PATH: /tmp/gdg-data
+        run: pnpm run build
+
+      # A loader that comes back empty still builds, so look for the pages.
+      - name: Check the built pages
+        run: |
+          missing=0
+          require() {
+            if [ ! -s "dist/$1" ]; then
+              echo "::error::The build did not produce dist/$1"
+              missing=1
+            fi
+          }
+          for page in index events/index foro/index team/index sponsors/index admin/index; do
+            require "${page%index}index.html"
+          done
+          slugs=$(jq -er '.[].id' /tmp/gdg-data/events/index.json)
+          while read -r slug; do
+            require "events/$slug/index.html"
+          done <<< "$slugs"
+          for kind in js css; do
+            compgen -G "dist/_astro/*.$kind" > /dev/null || {
+              echo "::error::The build produced no $kind in dist/_astro"
+              missing=1
+            }
+          done
+          exit "$missing"
