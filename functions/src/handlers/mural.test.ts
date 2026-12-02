@@ -161,6 +161,18 @@ vi.mock("../services/muralStorage", () => ({
   },
 }));
 
+const { readPublishedEventMock } = vi.hoisted(() => ({
+  readPublishedEventMock: vi.fn(),
+}));
+
+vi.mock("../config", () => ({ GITHUB_TOKEN: { value: () => "token" } }));
+
+vi.mock("../services/credentialConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../services/credentialConfig")>()),
+  readPublishedEvent: readPublishedEventMock,
+}));
+
+import { EventDataUnavailable } from "../services/credentialConfig";
 import * as handler from "./mural";
 
 const SLUG = "devfest-ica-2026";
@@ -252,7 +264,22 @@ beforeEach(() => {
   savedObjects.length = 0;
   deleteShouldFail = false;
   auditShouldFail = false;
+  readPublishedEventMock.mockReset();
+  publishEvent(Date.now() + 60 * 60 * 1000);
 });
+
+function publishEvent(endsAt: number | null) {
+  readPublishedEventMock.mockResolvedValue({
+    title: "DevFest ICA 2026",
+    registrationUrl: null,
+    endsAt,
+    credential: {
+      enabled: false,
+      groupLetters: ["A"],
+      maxCredentials: undefined,
+    },
+  });
+}
 
 describe("uploadPhoto", () => {
   it("acepta una foto y la deja PENDIENTE, nunca visible de entrada", async () => {
@@ -1005,5 +1032,159 @@ describe("bloquear devuelve plazas", () => {
 
     expect(docs.get(SETTINGS)?.acceptedTotal).toBe(4);
     expect(photo("p1").status).toBe("pending");
+  });
+});
+
+describe("ventana de subida según el evento", () => {
+  const upload = async (over: Record<string, unknown> = {}) => {
+    const res = buildRes();
+    await handler.uploadPhoto(buildReq({ slug: SLUG }, uploadBody(over)), res);
+    return res;
+  };
+
+  const save = async (state: "open" | "paused" | "closed") => {
+    const res = buildRes();
+    await handler.setSettings(
+      buildReq(
+        { slug: SLUG },
+        { state, maxPerUid: 10, maxTotal: 1500, headline: "" },
+        MODERATOR
+      ),
+      res
+    );
+    return res;
+  };
+
+  const nothingStored = () => {
+    expect(calls.filter((c) => c.startsWith("storage.save"))).toEqual([]);
+    expect([...docs.keys()].filter((k) => k.includes("muralPhotos"))).toEqual(
+      []
+    );
+  };
+
+  it("rechaza subir cuando el evento terminó, aunque el mural siga abierto", async () => {
+    openMural();
+    publishEvent(Date.now() - 1000);
+
+    const res = await upload();
+
+    expect(res.__status).toBe(409);
+    expect(res.__body?.code).toBe("mural_closed");
+    expect(res.__body?.error).toMatch(/evento ya terminó/i);
+    nothingStored();
+  });
+
+  it("cierra justo a la hora de fin, sin esperar a que cambie ningún ajuste", async () => {
+    vi.useFakeTimers();
+    try {
+      const end = Date.parse("2026-11-28T13:30:00-05:00");
+      openMural();
+      publishEvent(end);
+
+      vi.setSystemTime(end - 1);
+      expect((await upload()).__status).toBe(201);
+
+      vi.setSystemTime(end);
+      const late = await upload({ clientRequestId: "req-00000002" });
+      expect(late.__status).toBe(409);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      "el repo de datos no publica el evento",
+      () => readPublishedEventMock.mockResolvedValue(null),
+    ],
+    ["el evento no tiene una fecha legible", () => publishEvent(null)],
+  ])("rechaza subir si %s", async (_caso, arrange) => {
+    openMural();
+    arrange();
+
+    const res = await upload();
+
+    expect(res.__status).toBe(409);
+    expect(res.__body?.code).toBe("mural_closed");
+    nothingStored();
+  });
+
+  it("responde 503 y no guarda nada si no puede leer el evento", async () => {
+    openMural();
+    readPublishedEventMock.mockRejectedValue(
+      new EventDataUnavailable("events/index.json")
+    );
+
+    const res = await upload();
+
+    expect(res.__status).toBe(503);
+    nothingStored();
+  });
+
+  // El slug llega de la URL: un mural cerrado no debe costar lecturas a GitHub.
+  it("no consulta el repo de datos si el mural ya está cerrado", async () => {
+    openMural({ state: "closed" });
+
+    await upload();
+
+    expect(readPublishedEventMock).not.toHaveBeenCalled();
+  });
+
+  it("un reintento de una foto ya aceptada sigue respondiendo bien tras el fin", async () => {
+    openMural();
+    const first = await upload();
+    publishEvent(Date.now() - 1000);
+
+    const retry = await upload();
+
+    expect(retry.__status).toBe(200);
+    expect(retry.__body?.data).toEqual({
+      id: (first.__body?.data as { id: string }).id,
+      duplicate: true,
+    });
+  });
+
+  it("permite abrir el mural antes de que termine el evento", async () => {
+    const res = await save("open");
+
+    expect(res.__body?.success).toBe(true);
+    expect(docs.get(SETTINGS)?.state).toBe("open");
+  });
+
+  it("no permite abrir el mural de un evento terminado", async () => {
+    openMural({ state: "closed" });
+    publishEvent(Date.now() - 1000);
+
+    const res = await save("open");
+
+    expect(res.__status).toBe(409);
+    expect(res.__body?.error).toMatch(/evento ya terminó/i);
+    expect(docs.get(SETTINGS)?.state).toBe("closed");
+    expect(auditEntries).toEqual([]);
+  });
+
+  it.each(["paused", "closed"] as const)(
+    "tras el evento permite dejarlo en %s sin consultar el repo de datos",
+    async (state) => {
+      openMural();
+      readPublishedEventMock.mockRejectedValue(new Error("no debería leerse"));
+
+      const res = await save(state);
+
+      expect(res.__body?.success).toBe(true);
+      expect(docs.get(SETTINGS)?.state).toBe(state);
+    }
+  );
+
+  it("no abre el mural si no puede comprobar el evento", async () => {
+    openMural({ state: "closed" });
+    readPublishedEventMock.mockRejectedValue(
+      new EventDataUnavailable("events/index.json")
+    );
+
+    const res = await save("open");
+
+    expect(res.__status).toBe(503);
+    expect(docs.get(SETTINGS)?.state).toBe("closed");
   });
 });
