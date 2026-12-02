@@ -10,6 +10,11 @@ import { decodeImageDataUrl } from "../services/imageStorage";
 import { MAX_MURAL_PHOTO_BYTES } from "../services/imageLimits";
 import { deleteMuralPhoto, saveMuralPhoto } from "../services/muralStorage";
 import { isCleanAlias } from "../services/profanity";
+import {
+  EventDataUnavailable,
+  readPublishedEvent,
+} from "../services/credentialConfig";
+import { hasEventEnded } from "../services/eventWindow";
 import type { z } from "zod";
 import type {
   muralPhotoSchema,
@@ -25,6 +30,13 @@ const DEFAULT_MAX_TOTAL = 1500;
 
 const CLOSED_MESSAGE =
   "Las subidas al mural están cerradas en este momento. ¡Gracias por participar!";
+
+const EVENT_OVER_MESSAGE =
+  "El evento ya terminó, así que las subidas al mural están cerradas. " +
+  "¡Gracias por participar!";
+
+const EVENT_DATA_UNAVAILABLE_MESSAGE =
+  "No pudimos comprobar el evento en este momento. Inténtalo de nuevo en un minuto.";
 
 type MuralState = "closed" | "open" | "paused";
 
@@ -51,6 +63,18 @@ class MuralFull extends Error {
   constructor(readonly max: number) {
     super("mural full");
   }
+}
+
+/**
+ * Whether this event still accepts photos. The mural can be open before and
+ * during the event; once it ends nothing else gets in, whatever the settings
+ * document says. "unknown" (not published, or no readable date) is refused
+ * too: without an end there would be nothing to ever close it.
+ */
+async function eventWindow(slug: string): Promise<"open" | "over" | "unknown"> {
+  const endsAt = (await readPublishedEvent(slug))?.endsAt ?? null;
+  if (endsAt === null) return "unknown";
+  return hasEventEnded(endsAt, Date.now()) ? "over" : "open";
 }
 
 function db() {
@@ -173,6 +197,18 @@ export async function uploadPhoto(req: Request, res: Response) {
 
     assertCanUpload(settings, uploader);
 
+    // After the cheap checks on purpose: a closed mural never costs a read
+    // of the data repo.
+    const window = await eventWindow(slug);
+    if (window !== "open") {
+      res.status(409).json({
+        success: false,
+        code: "mural_closed",
+        error: window === "over" ? EVENT_OVER_MESSAGE : CLOSED_MESSAGE,
+      });
+      return;
+    }
+
     const stored = await saveMuralPhoto(slug, photoId, image);
     storedPath = stored.path;
 
@@ -284,6 +320,12 @@ export async function uploadPhoto(req: Request, res: Response) {
         error:
           "El mural ya está lleno por hoy. Avísale a alguien de la organización.",
       });
+      return;
+    }
+    if (err instanceof EventDataUnavailable) {
+      res
+        .status(503)
+        .json({ success: false, error: EVENT_DATA_UNAVAILABLE_MESSAGE });
       return;
     }
     res.status(500).json({ success: false, error: safeError(err) });
@@ -468,6 +510,24 @@ export async function setSettings(req: Request, res: Response) {
     const user = (req as AuthenticatedRequest).user;
     const body = req.body as z.infer<typeof muralSettingsSchema>;
 
+    // Only opening is restricted: pausing and closing must always work, even
+    // when the data repo cannot be read.
+    if (body.state === "open") {
+      const window = await eventWindow(slug);
+      if (window !== "open") {
+        res.status(409).json({
+          success: false,
+          error:
+            window === "over"
+              ? "El evento ya terminó: el mural ya no se puede abrir para " +
+                "subir fotos. Déjalo cerrado o en pausa."
+              : "No encuentro la fecha de este evento en gdg-ica-data. " +
+                "Revisa que esté publicado antes de abrir el mural.",
+        });
+        return;
+      }
+    }
+
     await settingsRef(slug).set(
       {
         state: body.state,
@@ -497,6 +557,12 @@ export async function setSettings(req: Request, res: Response) {
 
     res.json({ success: true });
   } catch (err) {
+    if (err instanceof EventDataUnavailable) {
+      res
+        .status(503)
+        .json({ success: false, error: EVENT_DATA_UNAVAILABLE_MESSAGE });
+      return;
+    }
     res.status(500).json({ success: false, error: safeError(err) });
   }
 }

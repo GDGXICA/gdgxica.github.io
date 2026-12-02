@@ -15,8 +15,10 @@ interface QueuedDoc {
 /** Estado del emulador en memoria. */
 let queue: QueuedDoc[] = [];
 let budgetDoc: Record<string, unknown> | undefined;
-const eventDocs = new Map<string, Record<string, unknown>>();
 const sent: { to: string; template: string; hasImage: boolean }[] = [];
+const eventDetails: { eventName: unknown; registrationUrl: unknown }[] = [];
+const readPublishedEventMock = vi.hoisted(() => vi.fn());
+const scheduleOptions = vi.hoisted(() => [] as { secrets?: unknown[] }[]);
 let sendFails = false;
 let transport = "gmail";
 
@@ -30,7 +32,10 @@ vi.mock("firebase-functions", () => ({ logger: loggerMock }));
 
 /** `onSchedule` devuelve el handler tal cual para poder invocarlo. */
 vi.mock("firebase-functions/v2/scheduler", () => ({
-  onSchedule: (_opts: unknown, handler: () => Promise<void>) => handler,
+  onSchedule: (opts: { secrets?: unknown[] }, handler: () => Promise<void>) => {
+    scheduleOptions.push(opts);
+    return handler;
+  },
 }));
 
 // Izado: `vi.mock` corre antes que cualquier declaración normal del archivo.
@@ -92,10 +97,12 @@ vi.mock("firebase-admin", () => ({
   firestore: () => ({
     collection: (name: string) => ({
       doc: (id: string) => ({
-        get: async () =>
-          name === "credential_email_budget"
-            ? { data: () => budgetDoc }
-            : { data: () => eventDocs.get(id) },
+        get: async () => {
+          if (name !== "credential_email_budget") {
+            throw new Error(`unexpected read of ${name}/${id}`);
+          }
+          return { data: () => budgetDoc };
+        },
         set: async (data: Record<string, unknown>) => {
           budgetDoc = budgetDoc ?? {};
           applyPatch(budgetDoc, data);
@@ -142,11 +149,20 @@ vi.mock("../config", () => ({
   GMAIL_APP_PASSWORD: { value: () => "" },
   RESEND_API_KEY: { value: () => "" },
   RESEND_FROM: { value: () => "" },
+  GITHUB_TOKEN: { name: "GITHUB_TOKEN" },
+}));
+
+vi.mock("../services/credentialConfig", () => ({
+  readPublishedEvent: readPublishedEventMock,
 }));
 
 vi.mock("../services/credentialEmail", () => ({
   sendCredentialEmail: async (mail: Record<string, unknown>) => {
     if (sendFails) throw new Error("smtp down: secret@internal");
+    eventDetails.push({
+      eventName: mail.eventName,
+      registrationUrl: mail.registrationUrl,
+    });
     sent.push({
       to: mail.to as string,
       template: mail.template as string,
@@ -196,12 +212,50 @@ beforeEach(() => {
   sent.length = 0;
   sendFails = false;
   transport = "gmail";
-  eventDocs.clear();
-  eventDocs.set("devfest-2026", {
+  eventDetails.length = 0;
+  readPublishedEventMock.mockResolvedValue({
     title: "DevFest ICA 2026",
-    registration_url: "https://gdg.community.dev/devfest-ica-2026",
+    registrationUrl: "https://gdg.community.dev/devfest-ica-2026",
+    credential: { enabled: false },
   });
   writeAuditLogMock.mockResolvedValue(undefined);
+});
+
+describe("drainCredentialEmails — datos del evento", () => {
+  it("usa el nombre y el enlace publicados en el repo de datos", async () => {
+    queue = [queued()];
+    await run();
+
+    expect(readPublishedEventMock).toHaveBeenCalledWith("devfest-2026");
+    expect(eventDetails).toEqual([
+      {
+        eventName: "DevFest ICA 2026",
+        registrationUrl: "https://gdg.community.dev/devfest-ica-2026",
+      },
+    ]);
+  });
+
+  it.each([
+    ["ya no está publicado", () => Promise.resolve(null)],
+    ["no se puede leer", () => Promise.reject(new Error("502"))],
+  ])("envía igualmente si el evento %s", async (_name, answer) => {
+    readPublishedEventMock.mockImplementation(answer);
+    queue = [queued()];
+    await run();
+
+    expect(queue[0].data.emailStatus).toBe("sent");
+    expect(eventDetails).toEqual([
+      {
+        eventName: "devfest-2026",
+        registrationUrl: "https://gdgica.com/events/devfest-2026",
+      },
+    ]);
+  });
+
+  // Sin el secreto la lectura falla solo en producción, al ejecutarse.
+  it("declara el secreto con el que lee el repo de datos", () => {
+    expect(scheduleOptions[0].secrets).toContainEqual({ name: "GITHUB_TOKEN" });
+  });
 });
 
 describe("drainCredentialEmails — envío", () => {

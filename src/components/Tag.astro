@@ -26,7 +26,7 @@ const dot = dotColor(type);
   ) : (
     <span class="tag" style={dot ? `--dot: ${dot}` : undefined}>
       {dot && <span class="tag__dot" aria-hidden="true" />}
-      {label}
+      <span data-tag-label>{label}</span>
     </span>
   )
 }

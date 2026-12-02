@@ -537,8 +537,10 @@ const path = colibriPath();
     margin-top: 1.4rem;
   }
 
+  /* Each button keeps the width of its label: side by side when both fit,
+     one under the other when they do not, never cut off. */
   .readout__actions :global(.nb) {
-    flex: 1 1 0;
+    flex: 1 1 auto;
     white-space: nowrap;
   }
 
