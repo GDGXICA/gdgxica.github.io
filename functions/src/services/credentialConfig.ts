@@ -1,11 +1,12 @@
 import { logger } from "firebase-functions";
 import { GITHUB_TOKEN } from "../config";
 import { GitHubService } from "./github";
+import { eventEndsAt } from "./eventWindow";
 import { TtlCache } from "./ttlCache";
 
 // What the data repo publishes about an event, for the public credential
-// routes. The data repo is the source of truth the site is built from;
-// nothing copies the `credential` block into Firestore.
+// and mural routes. The data repo is the source of truth the site is built
+// from; nothing copies the `credential` block or the dates into Firestore.
 
 const TTL_MS = 60_000;
 const MAX_ENTRIES = 200;
@@ -18,6 +19,8 @@ const DEFAULT_GROUP_LETTERS = ["A", "B", "C", "D"];
 export interface PublishedEvent {
   title: string;
   registrationUrl: string | null;
+  /** Epoch milliseconds, or null when the published date cannot be read. */
+  endsAt: number | null;
   credential: {
     enabled: boolean;
     groupLetters: string[];
@@ -35,6 +38,8 @@ export class EventDataUnavailable extends Error {
 interface EventFile {
   title?: string;
   registration_url?: string | null;
+  date?: unknown;
+  end_time?: unknown;
   credential?: {
     enabled?: unknown;
     group_letters?: string[];
@@ -95,6 +100,7 @@ export function createPublishedEventLoader(
     return {
       title: file.title || slug,
       registrationUrl: file.registration_url || null,
+      endsAt: eventEndsAt(file.date, file.end_time),
       credential: {
         enabled: file.credential?.enabled === true,
         groupLetters: letters?.length ? letters : DEFAULT_GROUP_LETTERS,

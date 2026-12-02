@@ -568,3 +568,24 @@ describe("MuralProjectorView: ampliar QR", () => {
     );
   });
 });
+
+describe("MuralProjectorView al terminar el evento", () => {
+  it("deja de invitar a subir aunque los ajustes sigan en abierto", async () => {
+    setSettings({ state: "open" });
+    setPhotos(many(3));
+    render(
+      <MuralProjectorView
+        slug="devfest"
+        eventName="DevFest"
+        headline="Fotos"
+        uploadUrl="https://gdgica.com/events/devfest/subir"
+        qrDataUrl={QR}
+        endsAt="2020-01-01T00:00:00-05:00"
+      />
+    );
+
+    await waitFor(() => expect(screen.queryByAltText(QR_ALT)).toBeNull());
+    expect(screen.queryByText("Sube tu foto")).toBeNull();
+    expect(screen.queryByText("Subidas en pausa")).toBeNull();
+  });
+});
