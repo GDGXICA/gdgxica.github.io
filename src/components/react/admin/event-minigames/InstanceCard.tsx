@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { getServerNowMs } from "@/lib/serverClock";
 import { TYPE_COLORS, TYPE_LABELS } from "../minigame-templates/types";
 import {
   MODE_LABELS,
@@ -13,7 +14,11 @@ interface Props {
   onSetState: (state: InstanceState) => Promise<void> | void;
   onAdvanceQuiz: () => Promise<void> | void;
   onAdvancePoll?: () => Promise<void> | void;
-  onDelete: () => Promise<void> | void;
+  /**
+   * Omitted for someone who can only operate the dynamics: deleting one is
+   * managing the event (`minigames:manage`), and the API refuses it anyway.
+   */
+  onDelete?: () => Promise<void> | void;
   busy: boolean;
   onOpenModeration?: () => void;
   onSpin?: () => Promise<void> | void;
@@ -32,6 +37,27 @@ function questionCount(instance: MinigameInstance): number {
   if (instance.type !== "quiz") return 0;
   const questions = (instance.config?.questions as unknown[] | undefined) ?? [];
   return questions.length;
+}
+
+function activeQuizQuestionLimitSec(instance: MinigameInstance): number | null {
+  if (instance.type !== "quiz") return null;
+  const idx = instance.currentQuestionIndex;
+  if (idx === undefined || idx < 0) return null;
+  const questions =
+    (instance.config?.questions as { timeLimitSec?: number }[] | undefined) ??
+    [];
+  const q = questions[idx];
+  return typeof q?.timeLimitSec === "number" ? q.timeLimitSec : null;
+}
+
+function startedAtMillis(
+  ts: MinigameInstance["currentQuestionStartedAt"]
+): number | null {
+  if (!ts) return null;
+  const secs = ts.seconds ?? ts._seconds;
+  if (typeof secs !== "number") return null;
+  const nanos = ts.nanoseconds ?? ts._nanoseconds ?? 0;
+  return secs * 1000 + Math.floor(nanos / 1_000_000);
 }
 
 export function InstanceCard({
@@ -56,13 +82,23 @@ export function InstanceCard({
     instance.state !== "scheduled" &&
     onOpenModeration;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copiedUrl, setCopiedUrl] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
 
   const isQuiz = instance.type === "quiz";
   const isPoll = instance.type === "poll";
+  const isRoulette = instance.type === "roulette";
   const classic = isClassicBingo(instance);
   const totalBalls = bankSize(instance);
   const calledBalls = instance.drawCount ?? 0;
   const allBallsCalled = totalBalls > 0 && calledBalls >= totalBalls;
+  const rouletteTarget =
+    isRoulette && typeof instance.config?.winnersCount === "number"
+      ? (instance.config.winnersCount as number)
+      : null;
+  const rouletteSpins = instance.spinCount ?? 0;
+  const rouletteGoalMet =
+    rouletteTarget !== null && rouletteSpins >= rouletteTarget;
   const totalQuestions = questionCount(instance);
   const pollQuestions = isPoll
     ? ((instance.config?.questions as unknown[] | undefined)?.length ??
@@ -76,6 +112,54 @@ export function InstanceCard({
         ? 1
         : 0;
   const isOnLastQuestion = isQuiz && currentQ >= totalQuestions;
+  const quizLimitSec = activeQuizQuestionLimitSec(instance);
+  const quizStartedMs = startedAtMillis(instance.currentQuestionStartedAt);
+  const [nowMs, setNowMs] = useState(() => getServerNowMs());
+  const quizRemainingSec =
+    isQuiz &&
+    instance.state === "live" &&
+    quizLimitSec !== null &&
+    quizStartedMs !== null
+      ? Math.max(
+          0,
+          Math.ceil(
+            (quizLimitSec * 1000 - Math.max(0, nowMs - quizStartedMs)) / 1000
+          )
+        )
+      : null;
+
+  useEffect(() => {
+    setNowMs(getServerNowMs());
+  }, [quizStartedMs, currentQ]);
+
+  useEffect(() => {
+    if (quizRemainingSec === null || quizRemainingSec <= 0) return;
+    const timer = window.setTimeout(() => setNowMs(getServerNowMs()), 1000);
+    return () => window.clearTimeout(timer);
+  }, [quizRemainingSec, nowMs]);
+
+  useEffect(
+    () => () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    },
+    []
+  );
+
+  async function handleCopyUrl() {
+    const url = `${window.location.origin}/events/${encodeURIComponent(instance.eventSlug)}/jugar?game=${encodeURIComponent(instance.id)}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedUrl(true);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => setCopiedUrl(false), 1800);
+    } catch {
+      setCopiedUrl(false);
+    }
+  }
 
   return (
     <div className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-800">
@@ -103,10 +187,17 @@ export function InstanceCard({
           {isQuiz && (
             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Pregunta {currentQ} de {totalQuestions}
+              {quizRemainingSec !== null && (
+                <span className="ml-2 font-mono">
+                  {quizRemainingSec > 0
+                    ? `· ${quizRemainingSec}s`
+                    : "· Tiempo terminado"}
+                </span>
+              )}
             </p>
           )}
           {isPoll && (
-            <p className="mt-1 text-sm text-gray-500">
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
               Pregunta {currentQ} de {pollQuestions}
             </p>
           )}
@@ -123,6 +214,16 @@ export function InstanceCard({
               )}
             </p>
           )}
+          {isRoulette && rouletteTarget !== null && (
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Ganadores: {rouletteSpins} de {rouletteTarget}
+              {rouletteGoalMet && (
+                <span className="ml-2 font-medium text-green-600 dark:text-green-400">
+                  · Meta alcanzada
+                </span>
+              )}
+            </p>
+          )}
         </div>
       </div>
 
@@ -131,7 +232,7 @@ export function InstanceCard({
           href={`/events/${encodeURIComponent(instance.eventSlug)}/jugar?game=${encodeURIComponent(instance.id)}`}
           target="_blank"
           rel="noreferrer"
-          className="rounded-lg border border-blue-300 px-3 py-1.5 text-sm text-blue-700"
+          className="rounded-lg border border-blue-300 px-3 py-1.5 text-sm text-blue-700 hover:bg-blue-50 dark:border-blue-500/60 dark:text-blue-300 dark:hover:bg-blue-900/20"
         >
           Abrir juego
         </a>
@@ -139,20 +240,16 @@ export function InstanceCard({
           href={`/events/${encodeURIComponent(instance.eventSlug)}/projector?game=${encodeURIComponent(instance.id)}`}
           target="_blank"
           rel="noreferrer"
-          className="rounded-lg border border-purple-300 px-3 py-1.5 text-sm text-purple-700"
+          className="rounded-lg border border-purple-300 px-3 py-1.5 text-sm text-purple-700 hover:bg-purple-50 dark:border-purple-500/60 dark:text-purple-300 dark:hover:bg-purple-900/20"
         >
           Abrir proyector
         </a>
         <button
           type="button"
-          onClick={() =>
-            navigator.clipboard.writeText(
-              `${window.location.origin}/events/${encodeURIComponent(instance.eventSlug)}/jugar?game=${encodeURIComponent(instance.id)}`
-            )
-          }
-          className="rounded-lg border px-3 py-1.5 text-sm"
+          onClick={() => void handleCopyUrl()}
+          className="rounded-lg border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
         >
-          Copiar URL
+          {copiedUrl ? "¡Copiado!" : "Copiar URL"}
         </button>
         {instance.state === "scheduled" && (
           <>
@@ -164,7 +261,7 @@ export function InstanceCard({
             >
               ▶ Iniciar
             </button>
-            {!confirmDelete && (
+            {onDelete && !confirmDelete && (
               <button
                 type="button"
                 onClick={() => setConfirmDelete(true)}
@@ -174,7 +271,7 @@ export function InstanceCard({
                 🗑 Eliminar
               </button>
             )}
-            {confirmDelete && (
+            {onDelete && confirmDelete && (
               <span className="flex items-center gap-2">
                 <button
                   type="button"
@@ -219,12 +316,24 @@ export function InstanceCard({
                 ⏭ Avanzar pregunta
               </button>
             )}
+            {isQuiz && isOnLastQuestion && (
+              <button
+                type="button"
+                onClick={() => onSetState("closed")}
+                disabled={
+                  busy || (quizRemainingSec !== null && quizRemainingSec > 0)
+                }
+                className="rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-gray-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                Mostrar podio final
+              </button>
+            )}
             {isPoll && onAdvancePoll && (
               <button
                 type="button"
                 onClick={() => onAdvancePoll()}
                 disabled={busy || currentQ >= pollQuestions}
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50"
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
               >
                 ⏭ Avanzar pregunta
               </button>
@@ -246,7 +355,7 @@ export function InstanceCard({
                 disabled={busy}
                 className="rounded-lg bg-rose-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-rose-700 disabled:opacity-50"
               >
-                🎰 Girar ruleta
+                {rouletteGoalMet ? "Giro extra (suplente)" : "Girar ruleta"}
               </button>
             )}
           </>

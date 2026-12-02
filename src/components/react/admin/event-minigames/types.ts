@@ -15,12 +15,20 @@ export interface MinigameInstance {
   order: number;
   config?: Record<string, unknown>;
   currentQuestionIndex?: number;
+  currentQuestionStartedAt?: {
+    seconds?: number;
+    _seconds?: number;
+    nanoseconds?: number;
+    _nanoseconds?: number;
+  } | null;
   // Classic-bingo runtime state, written by the Cloud Function on every
   // called ball.
   drawCount?: number;
   drawnTerms?: string[];
   lastDrawnTerm?: string | null;
   bingoWinnerCount?: number;
+  // Roulette runtime state
+  spinCount?: number;
 }
 
 export const STATE_LABELS: Record<InstanceState, string> = {

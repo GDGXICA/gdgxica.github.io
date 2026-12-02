@@ -41,6 +41,7 @@ const config = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sessionStorage.clear();
   mocks.getFirestore.mockResolvedValue({});
   mocks.getDoc.mockResolvedValue({ exists: () => false });
   mocks.answerPollQuestion.mockResolvedValue({ success: true });
@@ -114,5 +115,90 @@ describe("PollOverlay", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Pregunta cerrada"
     );
+  });
+
+  it("treats already_answered (409) as confirmed vote", async () => {
+    mocks.answerPollQuestion.mockResolvedValue({
+      success: false,
+      status: 409,
+      error: "already_answered",
+    });
+    renderPoll();
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sí" }));
+    expect(await screen.findByText("Tu voto")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("ignores stale responses when the question advances mid-flight", async () => {
+    let resolveFirst!: (value: { success: boolean }) => void;
+    mocks.answerPollQuestion.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveFirst = resolve;
+      })
+    );
+    const { rerender } = renderPoll(0);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sí" }));
+    expect(screen.getByText("Enviando…")).toBeInTheDocument();
+
+    rerender(
+      <PollOverlay
+        slug="evt"
+        instanceId="poll"
+        uid="u1"
+        alias="Ana"
+        title="Varias"
+        config={config}
+        currentQuestionIndex={1}
+      />
+    );
+    expect(screen.getByRole("button", { name: "Rojo" })).toBeEnabled();
+
+    resolveFirst({ success: true });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Rojo" })).toBeEnabled()
+    );
+    expect(screen.queryByText("Tu voto")).toBeNull();
+  });
+
+  it("defers aggregates subscription until after voting and skips restore when justJoined", async () => {
+    render(
+      <PollOverlay
+        slug="evt"
+        instanceId="poll"
+        uid="u1"
+        alias="Ana"
+        title="Varias"
+        config={config}
+        currentQuestionIndex={0}
+        justJoined
+      />
+    );
+    expect(mocks.useAggregates).toHaveBeenLastCalledWith(null, null);
+    expect(mocks.getDoc).not.toHaveBeenCalled();
+
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sí" }));
+    await waitFor(() =>
+      expect(mocks.useAggregates).toHaveBeenLastCalledWith("evt", "poll")
+    );
+  });
+
+  it("shows bars optimistically on tap before the server responds and rolls back on failure", async () => {
+    let resolveVote!: (value: { success: boolean; error?: string }) => void;
+    mocks.answerPollQuestion.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveVote = resolve;
+      })
+    );
+    renderPoll(0);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sí" }));
+    // Immediately marks vote and shows optimistic count (1 · 100%) without waiting
+    expect(screen.getByText("Enviando…")).toBeInTheDocument();
+    expect(screen.getByText(/1 · 100%/)).toBeInTheDocument();
+    expect(mocks.useAggregates).toHaveBeenLastCalledWith("evt", "poll");
+
+    // Rolls back cleanly if the server rejects the vote
+    resolveVote({ success: false, error: "not_live" });
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Sí" })).toBeEnabled();
   });
 });

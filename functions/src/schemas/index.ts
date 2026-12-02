@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  STAFF_CAPABILITY_IDS,
+  type StaffCapability,
+} from "../auth/permissions";
 import { validateUrl, validateMapEmbedUrl } from "../middleware/validate";
 import { MARKDOWN_ISSUE_MESSAGES, findMarkdownIssue } from "../utils/markdown";
 
@@ -461,6 +465,7 @@ export const minigameTemplateSchema = z.discriminatedUnion("type", [
       roulette: z
         .object({
           prize: shortText(120).optional(),
+          winnersCount: z.number().int().min(1).max(20).default(1),
         })
         .strict(),
     })
@@ -495,6 +500,7 @@ export const minigameStateSchema = z
 export const minigameJoinSchema = z
   .object({
     alias: z.string().trim().min(1).max(24),
+    instanceId: safeId.optional(),
   })
   .strict();
 
@@ -512,31 +518,21 @@ export const minigameWordHiddenSchema = z
   })
   .strict();
 
-// Certificate sending. One request carries the event metadata plus the
-// recipient list (1 = single send, N = batch from CSV). Nothing is
-// stored; the handler generates a PDF per recipient and emails it. The
-// 300-recipient cap keeps a single invocation within the function
-// timeout and the Gmail daily quota.
-const certificateRecipientSchema = z
+// Asignar a alguien como staff de un evento: qué capacidades tiene ahí (al
+// menos una), hasta cuándo, y por qué. Lo valida el propio handler.
+export const eventStaffAssignSchema = z
   .object({
-    name: z.string().trim().min(1).max(120),
-    email: z.string().trim().email().max(254),
+    capabilities: z
+      .array(
+        z.enum(STAFF_CAPABILITY_IDS as [StaffCapability, ...StaffCapability[]])
+      )
+      .min(1)
+      .max(STAFF_CAPABILITY_IDS.length),
+    expiresAt: z.string().max(40).nullable().optional(),
+    reason: z.string().trim().min(1).max(500),
   })
   .strict();
-
-export const certificateSendSchema = z
-  .object({
-    eventName: z.string().trim().min(1).max(300),
-    startTime: z.string().trim().min(1).max(40),
-    endTime: z.string().trim().min(1).max(40),
-    hours: z.number().positive().max(1000),
-    eventDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-    organizer: shortText(120).optional(),
-    recipients: z.array(certificateRecipientSchema).min(1).max(300),
-  })
-  .strict();
-
-export type CertificateSendBody = z.infer<typeof certificateSendSchema>;
+export type EventStaffAssignBody = z.infer<typeof eventStaffAssignSchema>;
 
 // Check-in roster import. The client parses the Bevy registrations CSV
 // and posts the rows; the handler writes them to Firestore. The 2000-row
@@ -566,7 +562,52 @@ export const checkinImportSchema = z
 
 export type CheckinImportBody = z.infer<typeof checkinImportSchema>;
 
+export const HEARD_ABOUT_OPTIONS = [
+  "Redes sociales",
+  "Me notificó la comunidad",
+  "Meetup.com",
+  "Me lo recomendó un amigo o colega",
+  "Otro",
+] as const;
+
+const OPTIONAL_DOC_ID_RE = /^[A-Za-z0-9-]{4,20}$/;
+
+export const checkinManualAttendeeSchema = z
+  .object({
+    firstName: z.string().trim().min(1).max(200),
+    lastName: z.string().trim().min(1).max(200),
+    email: z.string().trim().toLowerCase().email().max(254),
+    ticketTitle: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .default("General Admission"),
+    dni: z
+      .string()
+      .trim()
+      .max(20)
+      .refine(
+        (v) => v === "" || OPTIONAL_DOC_ID_RE.test(v),
+        "DNI o documento inválido"
+      )
+      .optional()
+      .default(""),
+    heardAbout: z
+      .union([z.literal(""), z.enum(HEARD_ABOUT_OPTIONS)])
+      .optional()
+      .default(""),
+    checkedIn: z.boolean().optional().default(true),
+  })
+  .strict();
+
+export type CheckinManualAttendeeBody = z.infer<
+  typeof checkinManualAttendeeSchema
+>;
+
 // Attendee credentials live in their own file — this one is already long,
 // and minigameTemplate.test.ts established per-topic modules here.
 export * from "./credentials";
+export * from "./certificates";
 export * from "./mural";

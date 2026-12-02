@@ -23,6 +23,7 @@ export interface LiveInstance {
   // Roulette-specific runtime fields (written by Cloud Function on spin)
   spinCount?: number;
   lastSpinWinnerId?: string | null;
+  lastSpinWinnerAlias?: string | null;
   lastSpinAt?: { seconds: number; nanoseconds?: number } | null;
   // Classic-bingo runtime fields (written by Cloud Function on each ball).
   // `drawnTerms` is only what has already been called out loud — the rest
@@ -32,7 +33,10 @@ export interface LiveInstance {
   lastDrawnTerm?: string | null;
   lastDrawAt?: { seconds: number; nanoseconds?: number } | null;
   bingoWinnerCount?: number;
+  closedAt?: { seconds: number; nanoseconds?: number } | null;
 }
+
+export const ROULETTE_SPIN_DURATION_MS = 4600;
 
 export const LOCAL_STORAGE_ALIAS_KEY = (slug: string) =>
   `gdg_minigame_alias_${slug}`;

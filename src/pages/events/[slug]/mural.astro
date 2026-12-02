@@ -3,6 +3,7 @@ import { getCollection } from "astro:content";
 import QRCode from "qrcode";
 import ProjectorLayout from "@/layouts/ProjectorLayout.astro";
 import { MuralProjectorView } from "@/components/react/event/mural/MuralProjectorView";
+import { eventEndISO } from "@/utils/eventStatus";
 
 export async function getStaticPaths() {
   const events = await getCollection("events");
@@ -32,5 +33,6 @@ const qrDataUrl = await QRCode.toDataURL(uploadUrl, {
     headline={mural.headline}
     uploadUrl={uploadUrl}
     qrDataUrl={qrDataUrl}
+    endsAt={eventEndISO(event.data)}
   />
 </ProjectorLayout>

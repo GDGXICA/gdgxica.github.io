@@ -12,8 +12,11 @@ service cloud.firestore {
     }
 
     // Mirrors ROLE_BUNDLES in functions/src/auth/permissions.ts. Rules have
-    // no imports, so the two must be kept in step by hand; only the
-    // permissions actually enforced here are spelled out.
+    // no imports, so the lists in roleHasGlobal/roleHasPerEvent are kept in
+    // step by hand — and checked: functions/src/auth/permissions.test.ts
+    // parses them and fails if they drift from the bundles. Only the
+    // permissions actually enforced here (RULES_ENFORCED_PERMISSIONS) are
+    // spelled out.
     //
     // Deliberately NOT a role hierarchy: `volunteer` holds roster/check-in
     // only inside events it is assigned to, which a ranking cannot express.
@@ -40,13 +43,22 @@ service cloud.firestore {
     function roleHasGlobal(role, perm) {
       return role == 'admin'
           || (role == 'organizer'
-              && perm in ['roster:read', 'checkin:operate', 'mural:moderate']);
+              && perm in ['roster:read', 'checkin:operate', 'credentials:read', 'mural:moderate']);
     }
 
     // Roles whose permission only applies inside an assigned event.
     function roleHasPerEvent(role, perm) {
       return role == 'volunteer'
-          && perm in ['roster:read', 'checkin:operate'];
+          && perm in ['roster:read', 'checkin:operate', 'credentials:read', 'mural:moderate'];
+    }
+
+    // Lo que concede una asignación SIN lista de permisos (anterior a las
+    // capacidades): LEGACY_STAFF_PERMISSIONS en functions/src/auth/
+    // permissions.ts, solo con los permisos que aplican las reglas. Congelado
+    // a propósito: que el paquete del voluntario crezca no amplía en silencio
+    // a quien ya estaba asignado. El test de sincronía lo comprueba.
+    function legacyStaffHas(perm) {
+      return perm in ['roster:read', 'checkin:operate', 'credentials:read'];
     }
 
     // An assignment with no expiresAt never expires; one with a past date
@@ -56,12 +68,23 @@ service cloud.firestore {
     // back as null, and binding it to a local keeps this to one document
     // access. On a roster subscribe this runs once per attendee doc, so the
     // difference is a real bill, not a micro-optimisation.
-    function isEventStaff(eventSlug) {
+    //
+    // The assignment may also narrow WHAT it grants: `permissions` lists the
+    // per-event permissions chosen for this person in this event (a
+    // volunteer assigned only to the mural does not read the roster). No
+    // list means the whole role bundle — assignments made before capabilities
+    // existed. A list that is not a list makes `in` fail, and the read is
+    // denied. Same document, so no extra read.
+    function isEventStaff(eventSlug, perm) {
       let staff = get(/databases/$(database)/documents/events/$(eventSlug)/staff/$(request.auth.uid));
       return staff != null
              && (!('expiresAt' in staff.data)
                  || staff.data.expiresAt == null
-                 || staff.data.expiresAt > request.time);
+                 || staff.data.expiresAt > request.time)
+             && ((staff.data.get('permissions', null) == null
+                  && legacyStaffHas(perm))
+                 || (staff.data.get('permissions', null) != null
+                     && perm in staff.data.permissions));
     }
 
     // Permission for an action on a specific event. The caller's doc is read
@@ -77,7 +100,7 @@ service cloud.firestore {
              && notRevoked(caller, perm)
              && (
                roleHasGlobal(caller.role, perm)
-               || (roleHasPerEvent(caller.role, perm) && isEventStaff(eventSlug))
+               || (roleHasPerEvent(caller.role, perm) && isEventStaff(eventSlug, perm))
              );
     }
 
@@ -253,8 +276,16 @@ service cloud.firestore {
           allow read, write: if false;
         }
         match /quiz_receipts/{answerId} {
-          allow get: if request.auth != null && resource.data.uid == request.auth.uid;
+          allow get: if request.auth != null
+                     && (answerId.matches('^' + request.auth.uid + '_.*')
+                         || (resource != null && resource.data.uid == request.auth.uid));
           allow list, write: if false;
+        }
+        match /poll_shards/{shardId} {
+          allow read, write: if false;
+        }
+        match /roulette_shards/{shardId} {
+          allow read, write: if false;
         }
         match /quiz_rounds/{roundId} {
           allow read, write: if false;
@@ -268,16 +299,87 @@ service cloud.firestore {
         }
         match /words/{wordId} {
           allow read: if true;
-          // Authenticated participants of a live wordcloud instance can
-          // create or merge-update word docs. Doc id must equal the
-          // normalized text so duplicates collapse into a single counter.
-          allow write: if request.auth != null
-                       && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.state == 'live'
-                       && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.type == 'wordcloud'
-                       && exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/participants/$(request.auth.uid))
-                       && request.resource.data.text is string
-                       && request.resource.data.text.size() <= 120
-                       && request.resource.data.normalized == wordId;
+
+          // The same folding as normalizeWord() in src/lib/wordcloud.ts,
+          // so the text a projector shows is always the word its id counts.
+          // Rules have no NFD: accented letters are listed one by one, and
+          // are replaced before lower() so no step depends on how it treats
+          // them. tests/rules/wordcloud-words.test.ts checks the parity.
+          function foldWord(text) {
+            return text
+              .replace('[\\x{0300}-\\x{036F}]', '')
+              .replace('[ÀÁÂÃÄÅàáâãäåĀāĂăĄą]', 'a')
+              .replace('[ÇçĆćĈĉĊċČč]', 'c')
+              .replace('[Ďď]', 'd')
+              .replace('[ÈÉÊËèéêëĒēĔĕĖėĘęĚě]', 'e')
+              .replace('[ĜĝĞğĠġĢģ]', 'g')
+              .replace('[Ĥĥ]', 'h')
+              .replace('[ÌÍÎÏìíîïĨĩĪīĬĭĮįİ]', 'i')
+              .replace('[Ĵĵ]', 'j')
+              .replace('[Ķķ]', 'k')
+              .replace('[ĹĺĻļĽľ]', 'l')
+              .replace('[ÑñŃńŅņŇň]', 'n')
+              .replace('[ÒÓÔÕÖòóôõöŌōŎŏŐő]', 'o')
+              .replace('[ŔŕŖŗŘř]', 'r')
+              .replace('[ŚśŜŝŞşŠš]', 's')
+              .replace('[ŢţŤť]', 't')
+              .replace('[ÙÚÛÜùúûüŨũŪūŬŭŮůŰűŲų]', 'u')
+              .replace('[Ŵŵ]', 'w')
+              .replace('[ÝýÿŶŷŸ]', 'y')
+              .replace('[ŹźŻżŽž]', 'z')
+              .lower()
+              .replace('[^a-z0-9 ]+', ' ')
+              .replace(' +', ' ')
+              .trim();
+          }
+
+          function isShownAs(text) {
+            return text is string
+              && text.size() <= 60
+              && foldWord(text) == wordId;
+          }
+
+          // Authenticated participants of a live wordcloud instance.
+          function canSubmitWord() {
+            return request.auth != null
+              && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.state == 'live'
+              && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.type == 'wordcloud'
+              && exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/participants/$(request.auth.uid));
+          }
+
+          // A client may only say when it submitted, never invent a time.
+          function timestampsAreServerTime(written) {
+            return (!written.hasAny(['lastSubmittedAt'])
+                    || request.resource.data.lastSubmittedAt == request.time)
+              && (!written.hasAny(['firstSubmittedAt'])
+                  || request.resource.data.firstSubmittedAt == request.time);
+          }
+
+          // Doc id equals the normalized text, so duplicates collapse into a
+          // single counter. `hidden` and the other moderation fields are
+          // written only by the API (Admin SDK), so neither rule lists them.
+          allow create: if canSubmitWord()
+            && request.resource.data.keys().hasOnly(
+                 ['text', 'normalized', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
+            && wordId.size() <= 60
+            && wordId.matches('[a-z0-9]+( [a-z0-9]+)*')
+            && request.resource.data.normalized == wordId
+            && isShownAs(request.resource.data.text)
+            && request.resource.data.count == 1
+            && timestampsAreServerTime(request.resource.data.keys().toSet());
+
+          // A repeat adds exactly one. The client also resends its own
+          // spelling of the word and both timestamps.
+          allow update: if canSubmitWord()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                 ['text', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
+            && request.resource.data.count == resource.data.count + 1
+            && (request.resource.data.text == resource.data.text
+                || isShownAs(request.resource.data.text))
+            && timestampsAreServerTime(
+                 request.resource.data.diff(resource.data).affectedKeys());
+
+          allow delete: if false;
         }
         match /aggregates/{docId} {
           allow read: if true;
@@ -307,11 +409,15 @@ service cloud.firestore {
         // hasOnly() pins them to the check-in fields, so a volunteer
         // cannot rewrite an attendee's email, name or bevyCheckinAt.
         allow update: if canOnEvent('checkin:operate', eventSlug)
+                      // Only the check-in itself. `note` and the dni*
+                      // verification fields used to be allowed here too,
+                      // but nothing in the app writes them (the DNI lands on
+                      // the row server-side, from reconciliation), so a
+                      // client could only have used them to fabricate a
+                      // verification that never happened.
                       && request.resource.data.diff(resource.data).affectedKeys()
                          .hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy',
-                                   'checkedInByName', 'note',
-                                   'dniVerified', 'dniVerifiedAt',
-                                   'dniMatchScore', 'dniMatchedName',
+                                   'checkedInByName',
                                    'lastActionBy', 'lastActionByName',
                                    'lastActionAt'])
                       && request.resource.data.checkedIn is bool
@@ -319,6 +425,17 @@ service cloud.firestore {
                       // un-checking may leave checkedInBy unset.
                       && (request.resource.data.checkedIn == false
                           || request.resource.data.checkedInBy == request.auth.uid)
+                      // When the person was marked is the server's clock, not
+                      // the client's: marking pins checkedInAt to this write,
+                      // and unmarking clears it together with checkedInBy,
+                      // so a row can neither be backdated nor left half-marked.
+                      // Writes queued offline still pass: the client sends
+                      // serverTimestamp(), resolved when the write lands.
+                      && ((request.resource.data.checkedIn == true
+                           && request.resource.data.get('checkedInAt', null) == request.time)
+                          || (request.resource.data.checkedIn == false
+                              && request.resource.data.get('checkedInAt', null) == null
+                              && request.resource.data.get('checkedInBy', null) == null))
                       // Quién tocó la fila, en LAS DOS direcciones.
                       //
                       // `checkedInBy` no sirve para esto: al desmarcar se pone
@@ -340,15 +457,10 @@ service cloud.firestore {
                       // `checkedInByName`, que existe para que un voluntario
                       // no pueda escribir varios megabytes en una fila.
                       && request.resource.data.lastActionAt == request.time
-                      && (!('note' in request.resource.data)
-                          || request.resource.data.note == null
-                          || request.resource.data.note.size() <= 200)
                       // The remaining allowlisted keys need bounds too. The
                       // client is untrusted even when the caller holds the
                       // organizer role, and without these a volunteer could
-                      // write a multi-megabyte checkedInByName or fabricate
-                      // the DNI-verification state these fields are reserved
-                      // for.
+                      // write a multi-megabyte checkedInByName.
                       && (!('checkedInByName' in request.resource.data)
                           || request.resource.data.checkedInByName == null
                           || (request.resource.data.checkedInByName is string
@@ -356,18 +468,7 @@ service cloud.firestore {
                       && (!('lastActionByName' in request.resource.data)
                           || request.resource.data.lastActionByName == null
                           || (request.resource.data.lastActionByName is string
-                              && request.resource.data.lastActionByName.size() <= 120))
-                      && (!('dniVerified' in request.resource.data)
-                          || request.resource.data.dniVerified is bool)
-                      && (!('dniMatchedName' in request.resource.data)
-                          || request.resource.data.dniMatchedName == null
-                          || (request.resource.data.dniMatchedName is string
-                              && request.resource.data.dniMatchedName.size() <= 200))
-                      && (!('dniMatchScore' in request.resource.data)
-                          || request.resource.data.dniMatchScore == null
-                          || (request.resource.data.dniMatchScore is number
-                              && request.resource.data.dniMatchScore >= 0
-                              && request.resource.data.dniMatchScore <= 1));
+                              && request.resource.data.lastActionByName.size() <= 120));
       }
 
       // Import metadata (last import id, roster count, last Bevy sync).
@@ -388,7 +489,11 @@ service cloud.firestore {
         // arriba — "like roster" —, y trae lo mismo que el roster ganó:
         // esto queda acotado a ESTE evento, así que quien opera uno no lee
         // los DNI y las fotos de los demás.
-        allow read: if canOnEvent('roster:read', eventSlug);
+        //
+        // Su propio permiso, no `roster:read`: quien solo marca asistencia
+        // necesita el roster pero no las credenciales (DNI completo, encuesta,
+        // fotos).
+        allow read: if canOnEvent('credentials:read', eventSlug);
 
         // Unlike roster, EVERY mutation goes through a Cloud Function.
         // Roster check-in writes go direct so they can queue in the local
@@ -405,7 +510,7 @@ service cloud.firestore {
       // gapless for the "first N attendees" draw, so it is assigned inside
       // a server-side transaction and never touched by a client.
       match /credentialMeta/{docId} {
-        allow read: if canOnEvent('roster:read', eventSlug);
+        allow read: if canOnEvent('credentials:read', eventSlug);
         allow write: if false;
       }
 
@@ -426,6 +531,12 @@ service cloud.firestore {
       match /muralUploaders/{uploaderUid} {
         allow read, write: if false;
       }
+
+      // Certificate data for the event (name, date, times, hours). Read and
+      // written only through the API, which requires certificates:send.
+      match /certificateMeta/{docId} {
+        allow read, write: if false;
+      }
     }
 
     // Which service sends credential email. Read and written only through
@@ -440,6 +551,13 @@ service cloud.firestore {
     // Nothing outside Cloud Functions has any business reading or writing
     // it, so it stays fully closed.
     match /credential_email_budget/{day} {
+      allow read, write: if false;
+    }
+
+    // Certificates per person (queue state, names, emails). Server-only:
+    // the panel reads and changes them through the API, which re-checks
+    // the attendee's check-in before anything is queued.
+    match /certificates/{certificateId} {
       allow read, write: if false;
     }
 

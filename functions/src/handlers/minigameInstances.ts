@@ -2,10 +2,16 @@ import { Request, Response } from "express";
 import * as admin from "firebase-admin";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { getFunctions } from "firebase-admin/functions";
+import { logger } from "firebase-functions";
 import { auditEntryFor, writeAuditLog } from "../utils/audit";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { safeError } from "../middleware/validate";
 import { ensureDrawOrder } from "../services/bingoDrawStore";
+import {
+  invalidateInstanceCache,
+  invalidateLiveInstancesCache,
+} from "../services/minigameCache";
+import { finishQuestion } from "./minigameQuiz";
 import type { MinigameTemplate, MinigameTemplateType } from "../schemas";
 
 interface AuditDetails {
@@ -157,6 +163,7 @@ export async function attach(req: Request, res: Response) {
       await ensureDrawOrder(ref, classicTerms);
     }
 
+    invalidateLiveInstancesCache(slug);
     await writeAuditLog(
       auditEntry("minigame_instance.attach", user.uid, ref.id, {
         slug,
@@ -201,6 +208,7 @@ export async function pollAdvance(req: Request, res: Response) {
       });
       return;
     }
+    invalidateInstanceCache(slug, id);
     await writeAuditLog(
       {
         action: "minigame_instance.poll.advance",
@@ -227,6 +235,18 @@ export async function setState(req: Request, res: Response) {
       state: "scheduled" | "live" | "closed";
     };
 
+    // Volver a "programada" no es operar: es lo que deja una dinámica lista
+    // para borrarse, y borrar es gestionar. La ruta solo exige `operate`
+    // (iniciar, cerrar y reabrir), así que esto se comprueba aquí con los
+    // permisos efectivos que el middleware ya calculó para este evento.
+    if (state === "scheduled" && !user.permissions?.has("minigames:manage")) {
+      res.status(403).json({
+        success: false,
+        error: "Volver una dinámica a programada requiere poder gestionarlas.",
+      });
+      return;
+    }
+
     const ref = instancesCol(slug).doc(id);
     const snap = await ref.get();
     if (!snap.exists) {
@@ -234,6 +254,59 @@ export async function setState(req: Request, res: Response) {
         .status(404)
         .json({ success: false, error: "Minigame instance not found" });
       return;
+    }
+
+    const existing = snap.data() as
+      | {
+          type?: string;
+          currentQuestionIndex?: number;
+          config?: { questions?: { id?: string; timeLimitSec?: number }[] };
+        }
+      | undefined;
+
+    if (
+      state === "closed" &&
+      existing?.type === "quiz" &&
+      typeof existing.currentQuestionIndex === "number" &&
+      existing.currentQuestionIndex >= 0
+    ) {
+      const currentQ = (existing.config?.questions ?? [])[
+        existing.currentQuestionIndex
+      ];
+      if (currentQ?.id) {
+        const roundSnap = await ref
+          .collection("quiz_rounds")
+          .doc(currentQ.id)
+          .get();
+        const roundData = roundSnap.data();
+        const startedAtMillis = roundData?.startedAtMillis as
+          number | undefined;
+        const limitMs = (currentQ.timeLimitSec ?? 30) * 1000;
+        if (
+          roundSnap.exists &&
+          !roundData?.finishedAt &&
+          typeof startedAtMillis === "number" &&
+          Date.now() >= startedAtMillis + limitMs
+        ) {
+          await finishQuestion({
+            slug,
+            id,
+            questionId: currentQ.id,
+            startedAtMillis,
+          });
+          const verifiedRound = await ref
+            .collection("quiz_rounds")
+            .doc(currentQ.id)
+            .get();
+          if (!verifiedRound.data()?.finishedAt) {
+            res.status(409).json({
+              success: false,
+              error: "Calculando puntajes finales, intenta en un segundo",
+            });
+            return;
+          }
+        }
+      }
     }
 
     const update: Record<string, unknown> = { state };
@@ -244,6 +317,7 @@ export async function setState(req: Request, res: Response) {
     }
 
     await ref.update(update);
+    invalidateInstanceCache(slug, id);
 
     await writeAuditLog(
       auditEntry(`minigame_instance.state.${state}`, user.uid, id, {
@@ -312,11 +386,27 @@ export async function quizAdvance(req: Request, res: Response) {
         .doc(previous.id)
         .get();
       if (!previousRound.data()?.finishedAt) {
-        res.status(409).json({
-          success: false,
-          error: "Esperando los resultados de la pregunta actual",
-        });
-        return;
+        const prevStartedAt = previousRound.data()?.startedAtMillis as
+          number | undefined;
+        if (typeof prevStartedAt === "number") {
+          await finishQuestion({
+            slug,
+            id,
+            questionId: previous.id,
+            startedAtMillis: prevStartedAt,
+          });
+        }
+        const verifiedRound = await ref
+          .collection("quiz_rounds")
+          .doc(previous.id)
+          .get();
+        if (!verifiedRound.data()?.finishedAt) {
+          res.status(409).json({
+            success: false,
+            error: "Esperando los resultados de la pregunta actual",
+          });
+          return;
+        }
       }
     }
     const toIndex = fromIndex + 1;
@@ -327,7 +417,6 @@ export async function quizAdvance(req: Request, res: Response) {
       return;
     }
 
-    const startedAt = Timestamp.now();
     const question = questions[toIndex] as {
       timeLimitSec?: number;
       id?: string;
@@ -336,41 +425,68 @@ export async function quizAdvance(req: Request, res: Response) {
       res.status(400).json({ success: false, error: "Pregunta inválida" });
       return;
     }
-    await getFunctions()
-      .taskQueue("finishQuizQuestion")
-      .enqueue(
-        {
-          slug,
-          id,
-          questionId: question.id,
-          startedAtMillis: startedAt.toMillis(),
-        },
-        {
-          scheduleTime: new Date(
-            startedAt.toMillis() + (question.timeLimitSec ?? 30) * 1000 + 2000
-          ),
-        }
-      );
+
+    const startedAt = Timestamp.now();
+    const startedAtMillis = startedAt.toMillis();
     const batch = admin.firestore().batch();
     batch.update(ref, {
       currentQuestionIndex: toIndex,
       currentQuestionStartedAt: startedAt,
     });
     batch.set(ref.collection("quiz_rounds").doc(question.id), {
-      startedAtMillis: startedAt.toMillis(),
+      startedAtMillis,
     });
     await batch.commit();
+    invalidateInstanceCache(slug, id);
 
-    await writeAuditLog(
-      auditEntry("minigame_instance.quiz.advance", user.uid, id, {
-        slug,
-        fromIndex,
-        toIndex,
-      }),
-      req
-    );
+    const [enqueueResult] = await Promise.allSettled([
+      getFunctions()
+        .taskQueue("finishQuizQuestion")
+        .enqueue(
+          {
+            slug,
+            id,
+            questionId: question.id,
+            startedAtMillis,
+          },
+          {
+            scheduleTime: new Date(
+              startedAtMillis + (question.timeLimitSec ?? 30) * 1000 + 800
+            ),
+          }
+        ),
+      writeAuditLog(
+        auditEntry("minigame_instance.quiz.advance", user.uid, id, {
+          slug,
+          fromIndex,
+          toIndex,
+        }),
+        req
+      ),
+    ]);
+    if (enqueueResult.status === "rejected") {
+      logger.warn(
+        "finishQuizQuestion enqueue failed; inline fallback will score on advance/close",
+        {
+          slug,
+          id,
+          questionId: question.id,
+          err: enqueueResult.reason,
+        }
+      );
+    }
 
-    res.json({ success: true, data: { id, currentQuestionIndex: toIndex } });
+    res.json({
+      success: true,
+      data: {
+        id,
+        currentQuestionIndex: toIndex,
+        currentQuestionStartedAt: {
+          seconds: Math.floor(startedAtMillis / 1000),
+          nanoseconds: (startedAtMillis % 1000) * 1_000_000,
+        },
+      },
+    });
   } catch (err) {
     res.status(500).json({ success: false, error: safeError(err) });
   }
@@ -401,6 +517,7 @@ export async function remove(req: Request, res: Response) {
       return;
     }
     await ref.delete();
+    invalidateInstanceCache(slug, id);
 
     await writeAuditLog(
       auditEntry("minigame_instance.delete", user.uid, id, {

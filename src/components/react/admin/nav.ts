@@ -55,7 +55,7 @@ export const NAV_GROUPS: NavGroup[] = [
       {
         label: "Credenciales",
         href: "/admin/credentials",
-        permission: "roster:read",
+        permission: "credentials:read",
       },
       {
         label: "Mural",
@@ -120,7 +120,7 @@ export const EVENT_TOOLS: EventTool[] = [
   {
     label: "Credenciales",
     href: "/admin/credentials",
-    permission: "roster:read",
+    permission: "credentials:read",
   },
   { label: "Mural", href: "/admin/events/mural", permission: "mural:moderate" },
   {
@@ -128,12 +128,20 @@ export const EVENT_TOOLS: EventTool[] = [
     href: "/admin/events/minigames",
     permission: "minigames:operate",
   },
+  // After the event, not at the door: only organizers hold the permission,
+  // so the staff's bottom bar keeps its four tools.
+  {
+    label: "Certificados",
+    href: "/admin/certificates",
+    permission: "certificates:send",
+  },
 ];
 
 const EXTRA_TITLES: Record<string, string> = {
   "/admin/events/new": "Nuevo evento",
   "/admin/events/staff": "Staff del evento",
   "/admin/events/minigames": "Minijuegos",
+  "/admin/certificates/manual": "Certificados manuales",
 };
 
 export function pageTitle(path: string, editing: boolean): string {

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import { useAuth } from "../AuthProvider";
 import { EventPicker } from "../ui/EventPicker";
 import { Toast } from "../ui/Toast";
 import { ApprovedGrid } from "./ApprovedGrid";
@@ -20,6 +21,11 @@ function slugFromUrl(): string | null {
 type Tab = "queue" | "approved" | "settings";
 
 export function EventMuralManager({ initialSlug }: Props) {
+  const { can } = useAuth();
+  // Aprobar y rechazar lo pendiente es `mural:moderate`; retirar fotos ya
+  // publicadas, los ajustes y los límites son `mural:manage`, que un
+  // voluntario no tiene. Esconderlo es cosmético: la API también lo exige.
+  const canManage = can("mural:manage");
   const [slug] = useState<string | null>(initialSlug ?? slugFromUrl());
   const [tab, setTab] = useState<Tab>("queue");
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -41,13 +47,14 @@ export function EventMuralManager({ initialSlug }: Props) {
 
   useEffect(() => {
     if (typeof document === "undefined") return;
-    const waiting = pending.length + removalRequested.length;
+    // Las solicitudes de retiro solo las atiende quien puede retirar fotos.
+    const waiting = pending.length + (canManage ? removalRequested.length : 0);
     const base = "Mural · GDG Ica";
     document.title = waiting > 0 ? `(${waiting}) ${base}` : base;
     return () => {
       document.title = base;
     };
-  }, [pending.length, removalRequested.length]);
+  }, [pending.length, removalRequested.length, canManage]);
 
   const review = useCallback(
     async (id: string, decision: "approve" | "reject", note: string) => {
@@ -109,7 +116,11 @@ export function EventMuralManager({ initialSlug }: Props) {
 
   if (!slug) {
     return (
-      <EventPicker basePath="/admin/events/mural" title="Mural de fotos" />
+      <EventPicker
+        basePath="/admin/events/mural"
+        title="Mural de fotos"
+        permission="mural:moderate"
+      />
     );
   }
 
@@ -134,9 +145,9 @@ export function EventMuralManager({ initialSlug }: Props) {
     {
       id: "approved",
       label: "En el mural",
-      badge: removalRequested.length || undefined,
+      badge: canManage ? removalRequested.length || undefined : undefined,
     },
-    { id: "settings", label: "Ajustes" },
+    ...(canManage ? [{ id: "settings" as const, label: "Ajustes" }] : []),
   ];
 
   return (
@@ -149,27 +160,61 @@ export function EventMuralManager({ initialSlug }: Props) {
         />
       )}
 
-      <div className="mb-6">
-        <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
-          Mural de fotos
-        </h2>
-        <p className="text-sm text-gray-600 dark:text-gray-400">
-          {slug} ·{" "}
-          {settings.state === "open"
-            ? "abierto a subidas"
-            : settings.state === "paused"
-              ? "en pausa"
-              : "cerrado"}
-        </p>
+      <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-semibold text-gray-900 dark:text-gray-100">
+            Mural de fotos
+          </h2>
+          <p className="text-sm text-gray-600 dark:text-gray-400">
+            {slug} ·{" "}
+            {settings.state === "open"
+              ? "abierto a subidas"
+              : settings.state === "paused"
+                ? "en pausa"
+                : "cerrado"}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/events/${encodeURIComponent(slug)}/mural`}
+            target="_blank"
+            rel="noreferrer"
+            className="rounded-lg border border-purple-500 px-3 py-2 text-sm font-medium text-purple-700 hover:bg-purple-50 dark:border-purple-400 dark:text-purple-300 dark:hover:bg-purple-900/20"
+          >
+            Abrir mural
+          </a>
+          <button
+            type="button"
+            onClick={async () => {
+              const url = `https://gdgica.com/events/${encodeURIComponent(slug)}/subir`;
+              try {
+                await navigator.clipboard.writeText(url);
+                setToast({
+                  message: "Enlace de subida copiado",
+                  type: "success",
+                });
+              } catch {
+                setToast({
+                  message: "No se pudo copiar el enlace",
+                  type: "error",
+                });
+              }
+            }}
+            className="rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-700"
+          >
+            Copiar enlace de subida
+          </button>
+        </div>
       </div>
 
-      <div className="mb-6 flex gap-2 border-b border-gray-200 dark:border-gray-700">
+      <div className="mb-6 flex gap-2 overflow-x-auto border-b border-gray-200 dark:border-gray-700">
         {tabs.map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`-mb-px border-b-2 px-4 py-2 text-sm font-medium ${
+            className={`-mb-px shrink-0 border-b-2 px-4 py-2 text-sm font-medium ${
               tab === t.id
                 ? "border-blue-600 text-blue-600"
                 : "border-transparent text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
@@ -200,9 +245,13 @@ export function EventMuralManager({ initialSlug }: Props) {
         />
       )}
       {tab === "approved" && (
-        <ApprovedGrid photos={approved} busyId={busyId} onTakedown={takedown} />
+        <ApprovedGrid
+          photos={approved}
+          busyId={busyId}
+          onTakedown={canManage ? takedown : undefined}
+        />
       )}
-      {tab === "settings" && (
+      {canManage && tab === "settings" && (
         <MuralSettingsPanel
           settings={settings}
           saving={saving}

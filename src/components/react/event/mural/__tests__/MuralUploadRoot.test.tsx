@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mocks = vi.hoisted(() => ({
@@ -246,5 +246,92 @@ describe("MuralUploadRoot", () => {
     expect(
       screen.getByRole("button", { name: /subir más fotos/i })
     ).toBeEnabled();
+  });
+
+  it("usa un modal accesible (sin window.prompt) para solicitar retirada", async () => {
+    const promptSpy = vi.spyOn(window, "prompt");
+    mocks.requestMuralRemoval.mockResolvedValue({ success: true });
+    mocks.mine = [
+      {
+        id: "p1",
+        status: "approved",
+        downloadUrl: "https://example.com/p1.jpg",
+        alias: "Ana",
+        createdAt: null,
+      },
+    ];
+    render(<MuralUploadRoot slug="devfest" headline="Fotos" />);
+    await ready();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /pedir que la quiten/i })
+    );
+    expect(promptSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await userEvent.type(
+      screen.getByPlaceholderText(/prefiero que no salga/i),
+      "Foto movida"
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /solicitar retirada/i })
+    );
+
+    await waitFor(() =>
+      expect(mocks.requestMuralRemoval).toHaveBeenCalledWith(
+        "devfest",
+        "p1",
+        "Foto movida"
+      )
+    );
+  });
+});
+
+describe("MuralUploadRoot al terminar el evento", () => {
+  const END = "2026-11-28T13:30:00-05:00";
+  const OVER = /el evento ya terminó/i;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("no ofrece subir aunque el mural siga abierto en los ajustes", async () => {
+    render(
+      <MuralUploadRoot
+        slug="devfest"
+        headline="Fotos"
+        endsAt="2020-01-01T00:00:00-05:00"
+      />
+    );
+
+    expect(await screen.findByText(OVER)).toBeInTheDocument();
+    expect(fileInput()).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  it("se cierra solo, sin recargar, al llegar la hora de fin", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(END) - 5_000);
+    render(<MuralUploadRoot slug="devfest" headline="Fotos" endsAt={END} />);
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(fileInput()).toBeInTheDocument();
+    expect(screen.queryByText(OVER)).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+    expect(screen.getByText(OVER)).toBeInTheDocument();
+    expect(fileInput()).toBeNull();
+  });
+
+  // El límite de setTimeout es de unos 24,8 días; pasado de ahí dispara ya.
+  it("no se cierra antes de tiempo cuando falta más de un mes", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(Date.parse(END) - 60 * 24 * 60 * 60 * 1000);
+    render(<MuralUploadRoot slug="devfest" headline="Fotos" endsAt={END} />);
+
+    await act(() => vi.advanceTimersByTimeAsync(30 * 24 * 60 * 60 * 1000));
+
+    expect(fileInput()).toBeInTheDocument();
+    expect(screen.queryByText(OVER)).toBeNull();
   });
 });

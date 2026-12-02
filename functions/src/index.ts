@@ -5,7 +5,11 @@ import express from "express";
 import cors from "cors";
 import rateLimit, { ipKeyGenerator } from "express-rate-limit";
 import { GITHUB_TOKEN, GMAIL_USER, GMAIL_APP_PASSWORD } from "./config";
-import { requirePermission, requireAuth } from "./middleware/auth";
+import {
+  requirePermission,
+  requireAuth,
+  requireParticipantAuth,
+} from "./middleware/auth";
 import { isAllowedOrigin, rejectDisallowedOrigin } from "./middleware/cors";
 import { safeError, validateParamId } from "./middleware/validate";
 import { verifyAppCheck } from "./middleware/appCheck";
@@ -26,8 +30,15 @@ import {
   minigameJoinSchema,
   minigameQuizAnswerSchema,
   minigameWordHiddenSchema,
-  certificateSendSchema,
+  certificateSettingsSchema,
+  certificatePeopleCreateSchema,
+  certificatePersonUpdateSchema,
+  certificateEnqueueSchema,
+  certificateCancelSchema,
+  certificatePreviewSchema,
+  certificateManualSchema,
   checkinImportSchema,
+  checkinManualAttendeeSchema,
   credentialCreateSchema,
   credentialImageSchema,
   credentialBevyStatusSchema,
@@ -62,12 +73,13 @@ import * as locations from "./handlers/locations";
 import * as minigameTemplates from "./handlers/minigameTemplates";
 import * as minigameInstances from "./handlers/minigameInstances";
 import * as minigameJoin from "./handlers/minigameJoin";
+import { createGuestSession } from "./services/guestSession";
 import * as minigameWords from "./handlers/minigameWords";
 import * as minigameRoulette from "./handlers/minigameRoulette";
 import * as minigameBingo from "./handlers/minigameBingo";
 import * as minigameQuiz from "./handlers/minigameQuiz";
 import * as minigamePoll from "./handlers/minigamePoll";
-import * as certificates from "./handlers/certificates";
+import * as eventCertificates from "./handlers/eventCertificates";
 import * as checkin from "./handlers/checkin";
 import * as credentials from "./handlers/credentials";
 import * as mural from "./handlers/mural";
@@ -90,6 +102,7 @@ app.use(
     // only decides which headers to attach for callers let through.
     origin: (origin, callback) =>
       callback(null, !origin || isAllowedOrigin(origin)),
+    exposedHeaders: ["X-Server-Time-Ms"],
   })
 );
 app.use(express.json({ limit: "1mb" }));
@@ -135,7 +148,10 @@ app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
     max: (req) =>
-      /^\/api\/events\/[^/]+\/minigames\//.test(req.path) ? 10000 : 300,
+      req.path === "/api/time" ||
+      /^\/api\/events\/[^/]+\/minigames\//.test(req.path)
+        ? 10000
+        : 300,
     standardHeaders: true,
     legacyHeaders: false,
     // Skip rather than fall back to a shared key. Keying every caller
@@ -195,7 +211,7 @@ const writeLimiter = rateLimit({
 // bypassable. We pin this limiter to the IP only.
 const joinLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 500,
+  max: 1500,
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip ?? "unknown")}`,
@@ -238,6 +254,22 @@ const ballLimiter = rateLimit({
   message: {
     success: false,
     error: "Demasiadas bolas seguidas, espera un momento",
+  },
+});
+
+const minigameOperateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 120,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const uid = (req as { user?: { uid?: string } }).user?.uid;
+    return uid ? `u:${uid}` : `ip:${ipKeyGenerator(req.ip ?? "unknown")}`;
+  },
+  handler: limitExceeded("minigame_operate"),
+  message: {
+    success: false,
+    error: "Demasiadas acciones seguidas, espera un momento",
   },
 });
 
@@ -337,6 +369,11 @@ const muralReviewLimiter = rateLimit({
 const vid = validateParamId("id");
 const vuid = validateParamId("uid");
 const slugP = validateParamId("slug");
+
+app.get("/api/time", (_req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json({ success: true, data: { serverTimeMs: Date.now() } });
+});
 
 // Auth
 app.post("/api/auth/register", requireAuth(), register);
@@ -774,8 +811,14 @@ app.delete(
 
 // Minigame Instances — acotadas al evento: `scopeParam` permite que un
 // voluntario asignado a ESE evento las opere, sin darle los demás.
+//
+// Operar (iniciar, cerrar, pasar preguntas, ruleta, bingo, palabras) y
+// gestionar (agregar o quitar dinámicas del evento) son permisos distintos:
+// quien conduce las dinámicas en vivo no tiene por qué poder crearlas.
 const minigamesOfEvent = () =>
   requirePermission("minigames:operate", { scopeParam: "slug" });
+const manageMinigamesOfEvent = () =>
+  requirePermission("minigames:manage", { scopeParam: "slug" });
 
 app.get(
   "/api/events/:slug/minigames",
@@ -785,7 +828,7 @@ app.get(
 );
 app.post(
   "/api/events/:slug/minigames",
-  minigamesOfEvent(),
+  manageMinigamesOfEvent(),
   slugP,
   writeLimiter,
   validateBody(minigameInstanceCreateSchema),
@@ -796,7 +839,7 @@ app.patch(
   minigamesOfEvent(),
   slugP,
   vid,
-  writeLimiter,
+  minigameOperateLimiter,
   validateBody(minigameStateSchema),
   minigameInstances.setState
 );
@@ -805,7 +848,7 @@ app.post(
   minigamesOfEvent(),
   slugP,
   vid,
-  writeLimiter,
+  minigameOperateLimiter,
   minigameInstances.quizAdvance
 );
 app.post(
@@ -813,12 +856,12 @@ app.post(
   minigamesOfEvent(),
   slugP,
   vid,
-  writeLimiter,
+  minigameOperateLimiter,
   minigameInstances.pollAdvance
 );
 app.post(
   "/api/events/:slug/minigames/:id/quiz/answer",
-  requireAuth(),
+  requireParticipantAuth(),
   slugP,
   vid,
   quizAnswerLimiter,
@@ -827,7 +870,7 @@ app.post(
 );
 app.post(
   "/api/events/:slug/minigames/:id/poll/answer",
-  requireAuth(),
+  requireParticipantAuth(),
   slugP,
   vid,
   quizAnswerLimiter,
@@ -836,17 +879,26 @@ app.post(
 );
 app.delete(
   "/api/events/:slug/minigames/:id",
-  minigamesOfEvent(),
+  manageMinigamesOfEvent(),
   slugP,
   vid,
   writeLimiter,
   minigameInstances.remove
 );
 
-// Public participant join — accepts any Firebase token (incl. anon).
+// Stateless HMAC guest session for minigame participants (avoids Firebase Auth's
+// 100 anonymous sign-ups/hour/IP cap on shared event venue Wi-Fi).
+app.post(
+  "/api/events/:slug/minigames/session",
+  slugP,
+  joinLimiter,
+  createGuestSession
+);
+
+// Public participant join — accepts Firebase tokens (incl. anon) or signed guest sessions.
 app.post(
   "/api/events/:slug/minigames/join",
-  requireAuth(),
+  requireParticipantAuth(),
   slugP,
   joinLimiter,
   validateBody(minigameJoinSchema),
@@ -932,8 +984,14 @@ app.post(
   credentials.reconcileCredentials
 );
 
+// Moderar el mural (aprobar o rechazar lo pendiente) y gestionarlo (retirar
+// fotos ya publicadas, ajustes y límites, bloquear a quien sube) son permisos
+// distintos: quien revisa fotos en el evento no tiene por qué poder cerrar el
+// mural ni cambiar sus límites.
 const muralOfEvent = () =>
   requirePermission("mural:moderate", { scopeParam: "slug" });
+const manageMuralOfEvent = () =>
+  requirePermission("mural:manage", { scopeParam: "slug" });
 
 app.post(
   "/api/events/:slug/mural/photos",
@@ -966,7 +1024,7 @@ app.patch(
 );
 app.patch(
   "/api/events/:slug/mural/photos/:id/takedown",
-  muralOfEvent(),
+  manageMuralOfEvent(),
   slugP,
   vid,
   muralReviewLimiter,
@@ -975,7 +1033,7 @@ app.patch(
 );
 app.patch(
   "/api/events/:slug/mural/settings",
-  muralOfEvent(),
+  manageMuralOfEvent(),
   slugP,
   writeLimiter,
   validateBody(muralSettingsSchema),
@@ -983,7 +1041,7 @@ app.patch(
 );
 app.patch(
   "/api/events/:slug/mural/uploaders/:uid/block",
-  muralOfEvent(),
+  manageMuralOfEvent(),
   slugP,
   vuid,
   writeLimiter,
@@ -1014,7 +1072,7 @@ app.post(
   minigamesOfEvent(),
   slugP,
   vid,
-  writeLimiter,
+  minigameOperateLimiter,
   minigameRoulette.spin
 );
 
@@ -1072,13 +1130,100 @@ app.get(
   minigameWords.listWinners
 );
 
-// Certificates — generate per recipient and email; nothing is stored.
+// Certificates per event. A queue: these routes decide who receives which
+// certificate and flip them to `queued`; triggers/drainCertificateEmails.ts
+// sends them. Attendees are re-checked against the roster's check-in on
+// the server, never taken from the client.
+const certificatesOfEvent = () =>
+  requirePermission("certificates:send", { scopeParam: "slug" });
+app.get(
+  "/api/events/:slug/certificates",
+  certificatesOfEvent(),
+  slugP,
+  // Names and emails of every attendee who checked in.
+  auditedRead("read.certificates", "event", {
+    dedupe: true,
+    targetIdParam: "slug",
+  }),
+  eventCertificates.getEventCertificates
+);
+app.get(
+  "/api/events/:slug/certificates/settings",
+  certificatesOfEvent(),
+  slugP,
+  eventCertificates.getCertificateSettings
+);
+app.put(
+  "/api/events/:slug/certificates/settings",
+  certificatesOfEvent(),
+  slugP,
+  writeLimiter,
+  validateBody(certificateSettingsSchema),
+  eventCertificates.saveCertificateSettings
+);
 app.post(
-  "/api/certificates/send",
+  "/api/events/:slug/certificates/people",
+  certificatesOfEvent(),
+  slugP,
+  writeLimiter,
+  validateBody(certificatePeopleCreateSchema),
+  eventCertificates.addCertificatePeople
+);
+app.post(
+  "/api/events/:slug/certificates/send",
+  certificatesOfEvent(),
+  slugP,
+  writeLimiter,
+  validateBody(certificateEnqueueSchema),
+  eventCertificates.enqueueCertificates
+);
+app.post(
+  "/api/events/:slug/certificates/cancel",
+  certificatesOfEvent(),
+  slugP,
+  writeLimiter,
+  validateBody(certificateCancelSchema),
+  eventCertificates.cancelCertificates
+);
+app.patch(
+  "/api/events/:slug/certificates/:id",
+  certificatesOfEvent(),
+  slugP,
+  vid,
+  writeLimiter,
+  validateBody(certificatePersonUpdateSchema),
+  eventCertificates.updateCertificatePerson
+);
+app.delete(
+  "/api/events/:slug/certificates/:id",
+  certificatesOfEvent(),
+  slugP,
+  vid,
+  writeLimiter,
+  eventCertificates.removeCertificatePerson
+);
+// Not tied to an event: the preview renders whatever the form holds, and
+// manual certificates carry their own event data.
+app.post(
+  "/api/certificates/preview",
   requirePermission("certificates:send"),
   writeLimiter,
-  validateBody(certificateSendSchema),
-  certificates.sendCertificates
+  validateBody(certificatePreviewSchema),
+  eventCertificates.previewCertificate
+);
+app.get(
+  "/api/certificates/manual",
+  requirePermission("certificates:send"),
+  // Names and emails, like the per-event list.
+  auditedRead("read.certificates", "certificate_manual", { dedupe: true }),
+  eventCertificates.listManualCertificates
+);
+app.post(
+  "/api/certificates/manual",
+  requirePermission("certificates:send"),
+  writeLimiter,
+  validateBody(certificateManualSchema),
+  eventCertificates.createManualCertificates
 );
 
 // On-site check-in. The roster import is the only write that goes
@@ -1091,6 +1236,14 @@ app.post(
   writeLimiter,
   validateBody(checkinImportSchema),
   checkin.importRoster
+);
+app.post(
+  "/api/events/:slug/checkin/manual",
+  requirePermission("checkin:operate", { scopeParam: "slug" }),
+  slugP,
+  writeLimiter,
+  validateBody(checkinManualAttendeeSchema),
+  checkin.registerManualAttendee
 );
 
 // Rebuild
@@ -1129,12 +1282,26 @@ app.use(
   }
 );
 
+// Default scale-to-zero outside events; override with API_MIN_INSTANCES=2
+// during live 300-user events to eliminate cold starts.
+const parsedMinInstances = Number.parseInt(
+  process.env.API_MIN_INSTANCES ?? "0",
+  10
+);
+const apiMinInstances =
+  Number.isFinite(parsedMinInstances) && parsedMinInstances > 0
+    ? Math.min(parsedMinInstances, 10)
+    : 0;
+
 export const api = onRequest(
   {
     secrets: [GITHUB_TOKEN, GMAIL_USER, GMAIL_APP_PASSWORD],
     invoker: "public",
     timeoutSeconds: 300,
-    memory: "512MiB",
+    memory: "1GiB",
+    cpu: 2,
+    concurrency: 150,
+    minInstances: apiMinInstances,
     // Techo de instancias concurrentes. Gen2 usa 100 por defecto, y sin límite
     // tres cosas escalan a la vez sin freno: el coste de un ataque, las
     // escrituras de auditoría que ese ataque genera, y la deriva de los seis
@@ -1149,7 +1316,10 @@ export const api = onRequest(
 
 // Firestore trigger: incrementally maintains aggregates/current per
 // minigame instance whenever a participant response is created.
-export { onMinigameResponseWritten } from "./triggers/recomputeAggregates";
+export {
+  onMinigameResponseWritten,
+  onMinigameParticipantCreated,
+} from "./triggers/recomputeAggregates";
 export { finishQuizQuestion } from "./handlers/minigameQuiz";
 // Audita el check-in. Es la única mutación del panel que no pasa por esta API
 // —va directa a Firestore para poder encolarse sin wifi—, así que un trigger es
@@ -1158,6 +1328,13 @@ export { onRosterCheckinWritten } from "./triggers/auditCheckin";
 // Deploying this creates a Cloud Scheduler job. It declares the Gmail
 // secrets itself; the `api` function's secrets array does not extend here.
 export { drainCredentialEmails } from "./triggers/drainCredentialEmails";
+// The certificate queue: a Cloud Tasks drain (the API enqueues it when an
+// organizer sends) and a five-minute schedule for retries and leftovers.
+// Both declare their own secrets, like the credential drain.
+export {
+  drainCertificateEmails,
+  scheduleCertificateDrain,
+} from "./triggers/drainCertificateEmails";
 // Aviso por correo de lo que hay que revisar en el registro: sin esto, toda la
 // instrumentación solo sirve si alguien se acuerda de abrir el panel.
 export { auditAlerts } from "./triggers/auditAlerts";

@@ -17,7 +17,7 @@
     "test:all": "pnpm test && pnpm test:functions && pnpm test:rules"
   },
   "dependencies": {
-    "@astrojs/react": "^6.0.1",
+    "@astrojs/react": "^7.1.9",
     "@astrojs/rss": "^4.0.18",
     "@astrojs/sitemap": "^3.4.1",
     "@fancyapps/ui": "^6.0.28",
@@ -34,7 +34,7 @@
     "astro": "^7.3.2",
     "clsx": "^2.1.1",
     "firebase": "^12.18.0",
-    "marked": "^18.0.12",
+    "marked": "^18.2.1",
     "qrcode": "^1.5.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
@@ -75,7 +75,7 @@
   },
   "packageManager": "pnpm@10.11.0",
   "engines": {
-    "node": ">=22.23.2"
+    "node": ">=22.23.5"
   },
   "pnpm": {
     "overrides": {

@@ -1,10 +1,25 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { getFirestore } from "@/lib/firebase";
+import {
+  getServerNowMs,
+  hasServerClockSample,
+  syncServerClock,
+} from "@/lib/serverClock";
 import type { QuizConfig } from "../admin/minigame-templates/types";
+import { StageConfetti } from "./StageConfetti";
+import { QuizTimer } from "./QuizTimer";
+import { answerErrorMessage } from "./answerError";
+import {
+  CheckIcon,
+  CloseIcon,
+  CrownIcon,
+  MedalIcon,
+  OptionShapeIcon,
+  TrophyIcon,
+} from "./icons";
 import { useAggregates } from "./useAggregates";
 import { useParticipantDoc } from "./useParticipantDoc";
-import { answerErrorMessage } from "./answerError";
 
 interface Props {
   slug: string;
@@ -15,7 +30,16 @@ interface Props {
   config: QuizConfig;
   currentQuestionIndex: number;
   currentQuestionStartedAt?: { seconds: number; nanoseconds?: number } | null;
+  justJoined?: boolean;
+  closed?: boolean;
 }
+
+const OPTION_COLORS = [
+  "var(--g-blue)",
+  "var(--g-red)",
+  "var(--g-yellow)",
+  "var(--g-green)",
+];
 
 export function QuizOverlay({
   slug,
@@ -25,14 +49,18 @@ export function QuizOverlay({
   config,
   currentQuestionIndex,
   currentQuestionStartedAt,
+  justJoined = false,
+  closed = false,
 }: Props) {
   const { doc: participant } = useParticipantDoc(slug, instanceId, uid);
   const { aggregates } = useAggregates(slug, instanceId);
-  const [now, setNow] = useState(() => Date.now());
   const [receipt, setReceipt] = useState<string | null>(null);
+  const [pendingOptionId, setPendingOptionId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [timerExpired, setTimerExpired] = useState(false);
   const [animatedScore, setAnimatedScore] = useState(0);
+
   const question = useMemo(
     () =>
       currentQuestionIndex < 0
@@ -40,16 +68,85 @@ export function QuizOverlay({
         : (config.questions[currentQuestionIndex] ?? null),
     [config.questions, currentQuestionIndex]
   );
+  const questionId = question?.id ?? null;
+  const questionTimeLimitSec = question?.timeLimitSec ?? null;
+  const submittingRef = useRef(false);
+  const activeQuestionIdRef = useRef<string | null>(questionId);
+  activeQuestionIdRef.current = questionId;
+  const initialQuestionIdRef = useRef<string | null>(questionId);
+  const restoredInitialRef = useRef(justJoined);
+
+  const readCachedReceipt = (qId: string | null): string | null => {
+    if (!qId) return null;
+    try {
+      return window.sessionStorage.getItem(
+        `gdg_quiz_vote_${uid}_${slug}_${instanceId}_${qId}`
+      );
+    } catch {
+      return null;
+    }
+  };
+  const writeCachedReceipt = (qId: string, optId: string) => {
+    try {
+      window.sessionStorage.setItem(
+        `gdg_quiz_vote_${uid}_${slug}_${instanceId}_${qId}`,
+        optId
+      );
+    } catch {
+      return;
+    }
+  };
+
+  const startedMs = currentQuestionStartedAt
+    ? currentQuestionStartedAt.seconds * 1000 +
+      Math.floor((currentQuestionStartedAt.nanoseconds ?? 0) / 1_000_000)
+    : null;
 
   useEffect(() => {
-    if (!question) return;
-    const interval = window.setInterval(() => setNow(Date.now()), 100);
-    return () => window.clearInterval(interval);
-  }, [question]);
+    if (!hasServerClockSample()) {
+      void syncServerClock();
+    }
+  }, []);
 
   useEffect(() => {
-    setReceipt(null);
-    if (!question) return;
+    const cached =
+      !justJoined && initialQuestionIdRef.current === questionId
+        ? readCachedReceipt(questionId)
+        : null;
+    setReceipt(cached);
+    setPendingOptionId(null);
+    setSubmitting(false);
+    submittingRef.current = false;
+    setError(null);
+    setTimerExpired(
+      Boolean(
+        questionId &&
+        questionTimeLimitSec !== null &&
+        startedMs !== null &&
+        getServerNowMs() - startedMs >= questionTimeLimitSec * 1000
+      )
+    );
+  }, [
+    questionId,
+    startedMs,
+    questionTimeLimitSec,
+    slug,
+    instanceId,
+    justJoined,
+  ]);
+
+  useEffect(() => {
+    if (
+      !questionId ||
+      !uid ||
+      receipt ||
+      uid.startsWith("g_") ||
+      restoredInitialRef.current ||
+      initialQuestionIdRef.current !== questionId
+    ) {
+      return;
+    }
+    restoredInitialRef.current = true;
     let cancelled = false;
     (async () => {
       try {
@@ -58,11 +155,18 @@ export function QuizOverlay({
         const snap = await getDoc(
           doc(
             db,
-            `events/${slug}/minigames/${instanceId}/quiz_receipts/${uid}_${question.id}`
+            `events/${slug}/minigames/${instanceId}/quiz_receipts/${uid}_${questionId}`
           )
         );
-        if (!cancelled && snap.exists())
-          setReceipt((snap.data() as { optionId: string }).optionId);
+        if (
+          !cancelled &&
+          activeQuestionIdRef.current === questionId &&
+          snap.exists()
+        ) {
+          const optId = (snap.data() as { optionId: string }).optionId;
+          writeCachedReceipt(questionId, optId);
+          setReceipt(optId);
+        }
       } catch {
         return;
       }
@@ -70,7 +174,7 @@ export function QuizOverlay({
     return () => {
       cancelled = true;
     };
-  }, [slug, instanceId, uid, question?.id]);
+  }, [slug, instanceId, uid, questionId, receipt]);
 
   useEffect(() => {
     const target = participant?.quizScore ?? 0;
@@ -83,7 +187,7 @@ export function QuizOverlay({
     const begun = performance.now();
     let frame = 0;
     const tick = (time: number) => {
-      const progress = Math.min(1, (time - begun) / 700);
+      const progress = Math.min(1, (time - begun) / 650);
       setAnimatedScore(
         Math.round(start + (target - start) * (1 - (1 - progress) ** 3))
       );
@@ -93,15 +197,162 @@ export function QuizOverlay({
     return () => cancelAnimationFrame(frame);
   }, [participant?.quizScore]);
 
-  const startedMs = currentQuestionStartedAt
-    ? currentQuestionStartedAt.seconds * 1000 +
-      Math.floor((currentQuestionStartedAt.nanoseconds ?? 0) / 1_000_000)
-    : null;
-  const remainingMs =
-    question && startedMs !== null
-      ? Math.max(0, question.timeLimitSec * 1000 - Math.max(0, now - startedMs))
-      : (question?.timeLimitSec ?? 0) * 1000;
-  const timerExpired = startedMs !== null && remainingMs <= 0;
+  const handleExpire = useCallback(() => {
+    setTimerExpired(true);
+  }, []);
+
+  const leaderboard = aggregates?.leaderboard ?? [];
+
+  // --- CLOSED / FINAL PODIUM VIEW ---
+  if (closed) {
+    const myRankIndex = leaderboard.findIndex((entry) => entry.uid === uid);
+    const myRank = myRankIndex >= 0 ? myRankIndex + 1 : null;
+    const myFinalScore =
+      (myRankIndex >= 0 ? leaderboard[myRankIndex]?.score : undefined) ??
+      participant?.quizScore ??
+      0;
+    const madePodium = myRank !== null && myRank <= 3;
+
+    const first = leaderboard[0] ?? null;
+    const second = leaderboard[1] ?? null;
+    const third = leaderboard[2] ?? null;
+
+    return (
+      <div className="mx-auto max-w-2xl">
+        {madePodium && <StageConfetti burstKey="quiz-phone-podium" />}
+
+        <div className="animate-stage-winner-in rounded-2xl border border-(--ochre)/50 bg-gradient-to-b from-(--ochre)/16 to-(--surface-2) p-6 text-center">
+          <span className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-(--ochre) text-(--ochre-ink)">
+            {myRank === 1 ? <CrownIcon size={28} /> : <TrophyIcon size={28} />}
+          </span>
+          <p className="mt-3 font-mono text-xs font-semibold tracking-[0.18em] text-(--ochre) uppercase">
+            Podio final · {title}
+          </p>
+          {myRank !== null ? (
+            <>
+              <h2 className="mt-2 mb-0 font-(family-name:--font-display) text-3xl font-bold text-(--ink)">
+                Quedaste en #{myRank}
+              </h2>
+              <p className="mt-1 font-mono text-xl font-bold text-(--ochre) tabular-nums">
+                {myFinalScore} puntos
+              </p>
+            </>
+          ) : (
+            <>
+              <h2 className="mt-2 mb-0 font-(family-name:--font-display) text-3xl font-bold text-(--ink)">
+                ¡Quiz finalizado!
+              </h2>
+              {myFinalScore > 0 && (
+                <p className="mt-1 font-mono text-lg font-semibold text-(--ochre) tabular-nums">
+                  Tu puntaje: {myFinalScore} puntos
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        {leaderboard.length > 0 && (
+          <div className="mt-6 grid grid-cols-3 items-end gap-2 text-center sm:gap-2.5">
+            <div className="flex min-w-0 flex-col items-center">
+              {second && (
+                <>
+                  <p className="mb-1.5 w-full truncate text-xs font-semibold text-(--ink) sm:text-sm">
+                    {second.alias}
+                  </p>
+                  <div className="flex min-h-24 w-full flex-col items-center justify-center rounded-t-xl border border-b-0 border-slate-300/35 bg-slate-200/10 p-2 sm:p-2.5">
+                    <MedalIcon size={18} className="text-slate-200" />
+                    <span className="mt-1 font-mono text-xs text-(--muted)">
+                      2.°
+                    </span>
+                    <span className="font-mono text-sm font-bold text-(--ink) tabular-nums sm:text-base">
+                      {second.score}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex min-w-0 flex-col items-center">
+              {first && (
+                <>
+                  <CrownIcon size={20} className="mb-1 text-(--ochre)" />
+                  <p className="mb-1.5 w-full truncate text-sm font-bold text-(--ochre) sm:text-base">
+                    {first.alias}
+                  </p>
+                  <div className="flex min-h-32 w-full flex-col items-center justify-center rounded-t-xl border border-b-0 border-(--ochre)/70 bg-(--ochre)/20 p-2 sm:p-3">
+                    <TrophyIcon size={20} className="text-(--ochre)" />
+                    <span className="mt-1 font-mono text-xs font-semibold text-(--ochre)">
+                      1.°
+                    </span>
+                    <span className="font-mono text-base font-bold text-(--ink) tabular-nums sm:text-lg">
+                      {first.score}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="flex min-w-0 flex-col items-center">
+              {third && (
+                <>
+                  <p className="mb-1.5 w-full truncate text-xs font-semibold text-(--ink) sm:text-sm">
+                    {third.alias}
+                  </p>
+                  <div className="flex min-h-20 w-full flex-col items-center justify-center rounded-t-xl border border-b-0 border-amber-500/40 bg-amber-500/12 p-2 sm:p-2.5">
+                    <MedalIcon size={18} className="text-amber-400" />
+                    <span className="mt-1 font-mono text-xs text-(--muted)">
+                      3.°
+                    </span>
+                    <span className="font-mono text-sm font-bold text-(--ink) tabular-nums sm:text-base">
+                      {third.score}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Full Top 10 List */}
+        {leaderboard.length > 0 && (
+          <div className="mt-6 border-t border-(--line) pt-5">
+            <h3 className="m-0 font-mono text-xs font-semibold tracking-[0.18em] text-(--muted) uppercase">
+              Clasificación final
+            </h3>
+            <ol className="mt-3 space-y-2">
+              {leaderboard.map((entry, index) => {
+                const isMe = entry.uid === uid;
+                return (
+                  <li
+                    key={entry.uid}
+                    className={`flex min-h-12 items-center justify-between gap-3 rounded-xl border px-3.5 py-2 ${
+                      isMe
+                        ? "border-(--ochre) bg-(--ochre)/15 font-semibold text-(--ochre)"
+                        : "border-(--line) bg-(--surface-2) text-(--ink)"
+                    }`}
+                  >
+                    <span className="flex min-w-0 items-center gap-2.5">
+                      <span className="font-mono text-xs text-(--muted) tabular-nums">
+                        #{index + 1}
+                      </span>
+                      <span className="truncate">
+                        {entry.alias}
+                        {isMe && " (tú)"}
+                      </span>
+                    </span>
+                    <span className="font-mono font-bold tabular-nums">
+                      {entry.score}
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   const revealedAnswer = question
     ? aggregates?.revealedAnswers?.[question.id]
     : undefined;
@@ -117,170 +368,280 @@ export function QuizOverlay({
     ) ?? 0;
 
   async function answer(optionId: string) {
-    if (!question || answered || submitting || timerExpired) return;
+    if (
+      !question ||
+      answered ||
+      submitting ||
+      submittingRef.current ||
+      timerExpired
+    ) {
+      return;
+    }
+    navigator.vibrate?.(12);
+    const targetQuestionId = question.id;
+    submittingRef.current = true;
     setSubmitting(true);
+    setPendingOptionId(optionId);
     setError(null);
-    const result = await api.answerQuizQuestion(
-      slug,
-      instanceId,
-      question.id,
-      optionId
-    );
-    if (result.success) setReceipt(optionId);
-    else setError(answerErrorMessage(result.error));
-    setSubmitting(false);
+    try {
+      const result = await api.answerQuizQuestion(
+        slug,
+        instanceId,
+        targetQuestionId,
+        optionId
+      );
+      if (activeQuestionIdRef.current !== targetQuestionId) return;
+      if (
+        result.success ||
+        result.status === 409 ||
+        result.error === "already_answered"
+      ) {
+        writeCachedReceipt(targetQuestionId, optionId);
+        setReceipt(optionId);
+      } else {
+        setError(answerErrorMessage(result.error));
+      }
+    } catch (err) {
+      if (activeQuestionIdRef.current !== targetQuestionId) return;
+      setError(
+        err instanceof Error
+          ? err.message
+          : "No pudimos enviar tu respuesta. Intenta de nuevo."
+      );
+    } finally {
+      if (activeQuestionIdRef.current === targetQuestionId) {
+        setPendingOptionId(null);
+        setSubmitting(false);
+        submittingRef.current = false;
+      }
+    }
   }
 
-  if (!question)
+  // --- WAITING FOR QUESTION 1 ---
+  if (!question) {
     return (
-      <div className="py-12 text-center">
-        <h2 className="text-3xl font-bold">{title}</h2>
-        <p className="mt-4 text-gray-600 dark:text-gray-300">
+      <div className="py-10 text-center">
+        <span
+          className="mx-auto block h-3 w-3 animate-pulse rounded-full bg-(--ochre) motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <h2 className="mt-4 mb-0 font-(family-name:--font-display) text-2xl font-bold text-balance text-(--ink) sm:text-3xl">
+          {title}
+        </h2>
+        <p className="mt-3 text-(--muted)">
           Esperando que el organizador inicie la primera pregunta…
         </p>
-        <p className="mt-8 text-3xl font-black text-blue-700 tabular-nums dark:text-blue-300">
+        <p className="mt-7 font-mono text-2xl font-bold text-(--ochre) tabular-nums">
           {animatedScore} puntos
         </p>
       </div>
     );
+  }
+
+  const earnedPoints =
+    revealedAnswer && participant?.lastQuizQuestionId === question.id
+      ? (participant.lastQuizPoints ?? 0)
+      : null;
+  const userGotItRight =
+    Boolean(revealedAnswer) &&
+    ((receipt !== null && receipt === revealedAnswer) ||
+      (earnedPoints !== null && earnedPoints > 0));
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-sm font-semibold text-gray-600 dark:text-gray-300">
-          Pregunta {currentQuestionIndex + 1} de {config.questions.length}
-        </span>
-        <span
-          aria-label="Tiempo restante"
-          className={`rounded-lg px-3 py-1 text-2xl font-black tabular-nums ${remainingMs <= 5000 ? "bg-red-50 text-red-700 dark:bg-red-950 dark:text-red-300" : "bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300"}`}
-        >
-          {Math.ceil(remainingMs / 1000)}s
-        </span>
-      </div>
-      <div
-        className="mt-4 h-2 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-700"
-        role="progressbar"
-        aria-label="Tiempo de la pregunta"
-        aria-valuenow={Math.ceil(remainingMs / 1000)}
-        aria-valuemin={0}
-        aria-valuemax={question.timeLimitSec}
-      >
-        <div
-          className={`h-full rounded-full transition-[width] duration-100 motion-reduce:transition-none ${remainingMs <= 5000 ? "bg-google-red" : "bg-google-blue"}`}
-          style={{
-            width: `${Math.round((100 * remainingMs) / (question.timeLimitSec * 1000))}%`,
-          }}
-        />
-      </div>
-      <h2 className="mt-8 text-sm font-semibold text-gray-600 dark:text-gray-300">
+    <div className="mx-auto max-w-2xl">
+      <QuizTimer
+        questionId={question.id}
+        questionIndex={currentQuestionIndex}
+        totalQuestions={config.questions.length}
+        timeLimitSec={question.timeLimitSec}
+        startedMs={startedMs}
+        stopped={Boolean(revealedAnswer)}
+        onExpire={handleExpire}
+      />
+
+      <h2 className="mt-3.5 mb-0 font-mono text-xs font-medium tracking-wider text-(--muted) uppercase sm:mt-5">
         {title}
       </h2>
-      <p className="mt-2 text-2xl leading-tight font-bold tracking-tight text-balance md:text-3xl">
+      <p className="mt-1 font-(family-name:--font-display) text-[clamp(1.25rem,1.05rem+1.3vw,2rem)] leading-tight font-bold text-balance text-(--ink) sm:mt-1.5">
         {question.prompt}
       </p>
+
+      {revealedAnswer && (
+        <div
+          className={`animate-stage-pop-in mt-3.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-sm sm:mt-4 sm:px-4 sm:py-3 sm:text-base ${
+            userGotItRight
+              ? "border-(--g-green)/60 bg-(--g-green)/15 text-green-200"
+              : "border-red-400/40 bg-red-500/10 text-red-200"
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="inline-flex items-center gap-2 font-semibold">
+            {userGotItRight ? <CheckIcon size={18} /> : <CloseIcon size={18} />}
+            {userGotItRight
+              ? "¡Respuesta correcta!"
+              : answered
+                ? "Respuesta incorrecta"
+                : "Se acabó el tiempo"}
+          </span>
+          {earnedPoints !== null && (
+            <span className="font-mono font-bold text-(--ochre) tabular-nums">
+              +{earnedPoints} puntos
+            </span>
+          )}
+        </div>
+      )}
+
       {error && (
-        <p role="alert" className="mt-4 text-red-600">
+        <p
+          role="alert"
+          className="mt-3.5 border-l-2 border-red-400 pl-3 text-sm text-red-200 sm:mt-4"
+        >
           {error}
         </p>
       )}
-      <div className="mt-7 grid gap-3 sm:grid-cols-2">
+
+      <div className="mt-4 grid gap-2.5 sm:mt-5 sm:grid-cols-2 sm:gap-3">
         {question.options.map((opt, index) => {
           const count = counts[`${question.id}:${opt.id}`] ?? 0;
           const pct = total ? Math.round((100 * count) / total) : 0;
           const correct = revealedAnswer === opt.id;
-          const selected = receipt === opt.id;
-          const colors = [
-            "bg-google-blue",
-            "bg-google-red",
-            "bg-google-yellow",
-            "bg-google-green",
-          ];
+          const selected = receipt === opt.id || pendingOptionId === opt.id;
+          const isPending = pendingOptionId === opt.id;
+          const color = OPTION_COLORS[index % OPTION_COLORS.length];
+
           return (
             <button
               key={opt.id}
               type="button"
               onClick={() => answer(opt.id)}
+              aria-busy={isPending}
               disabled={
                 Boolean(revealedAnswer) ||
                 answered ||
                 timerExpired ||
                 submitting
               }
-              className={`relative min-h-24 overflow-hidden rounded-xl p-5 text-left text-lg font-bold shadow-[0_8px_18px_-12px_rgba(17,24,39,.5)] transition-[transform,filter] focus-visible:outline-4 focus-visible:outline-offset-2 focus-visible:outline-gray-950 enabled:hover:-translate-y-0.5 enabled:hover:brightness-110 enabled:active:translate-y-0 disabled:cursor-default motion-reduce:transition-none dark:focus-visible:outline-white ${index % colors.length === 2 ? "text-gray-950" : "text-white"} ${colors[index % colors.length]} ${selected ? "outline-4 outline-offset-2 outline-blue-800 dark:outline-blue-300" : ""} ${revealedAnswer && !correct ? "opacity-65" : ""}`}
+              className={`relative min-h-15 touch-manipulation overflow-hidden rounded-xl border border-l-4 p-3.5 text-left text-[0.9375rem] font-semibold text-(--ink) transition-[transform,background-color,opacity,border-color] select-none enabled:hover:bg-(--surface-3) enabled:active:scale-[0.98] disabled:cursor-default motion-reduce:transition-none sm:min-h-20 sm:p-4 sm:text-lg ${
+                selected
+                  ? "border-(--ochre) bg-(--ochre)/15 ring-2 ring-(--ochre)"
+                  : revealedAnswer && correct
+                    ? "border-(--g-green) bg-(--surface-2) ring-2 ring-(--g-green)/70"
+                    : "border-(--line-strong) bg-(--surface-2)"
+              } ${(revealedAnswer && !correct) || ((submitting || answered) && !selected && !revealedAnswer) ? "opacity-45" : ""}`}
+              style={{ borderLeftColor: color }}
             >
               {revealedAnswer && (
                 <span
-                  className="absolute inset-y-0 left-0 bg-white/20 transition-[width] duration-700"
+                  className="absolute inset-y-0 left-0 bg-white/[0.08] transition-[width] duration-700 motion-reduce:transition-none"
                   style={{ width: `${pct}%` }}
                 />
               )}
-              <span className="relative flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="relative flex items-center gap-3">
                 <span
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-current/50 text-sm"
+                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
+                    index % OPTION_COLORS.length === 2
+                      ? "text-(--night)"
+                      : "text-white"
+                  }`}
+                  style={{ background: color }}
                   aria-hidden="true"
                 >
-                  {String.fromCharCode(65 + index)}
+                  <OptionShapeIcon index={index} size={15} />
                 </span>
-                <span className="min-w-0 flex-1 break-words">{opt.label}</span>
-                {revealedAnswer && correct && (
-                  <span className="text-sm">✓ Correcto</span>
-                )}
-                {revealedAnswer && selected && !correct && (
-                  <span className="text-sm">Tu respuesta</span>
-                )}
-                {revealedAnswer && (
-                  <span className="ml-auto text-sm tabular-nums">
-                    {count} · {pct}%
-                  </span>
-                )}
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words">{opt.label}</span>
+                  {(revealedAnswer || selected) && (
+                    <span className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs">
+                      {isPending && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex items-center gap-1 font-mono font-semibold text-(--ochre)"
+                        >
+                          <CheckIcon size={13} />
+                          Enviando…
+                        </span>
+                      )}
+                      {!isPending && !revealedAnswer && selected && (
+                        <span
+                          aria-hidden="true"
+                          className="inline-flex items-center gap-1 font-mono font-semibold text-(--ochre)"
+                        >
+                          <CheckIcon size={13} />
+                          Marcada
+                        </span>
+                      )}
+                      {revealedAnswer && correct && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-green-300">
+                          <CheckIcon size={14} />
+                          Correcto
+                        </span>
+                      )}
+                      {revealedAnswer && selected && !correct && (
+                        <span className="font-medium text-(--ochre)">
+                          Tu respuesta
+                        </span>
+                      )}
+                      {revealedAnswer && (
+                        <span className="font-mono font-normal text-(--muted) tabular-nums">
+                          {count} · {pct}%
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </span>
               </span>
             </button>
           );
         })}
       </div>
-      <div className="mt-7 flex flex-wrap items-center justify-between gap-3 border-t border-gray-200 pt-5 dark:border-gray-700">
-        <div className="text-sm text-gray-700 dark:text-gray-200" role="status">
-          {!revealedAnswer && answered && (
-            <p>
+
+      {/* Status + Score Bar */}
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-(--line) pt-4">
+        <div className="text-sm text-(--muted)" role="status">
+          {submitting && !answered && <p>Enviando tu respuesta…</p>}
+          {!submitting && !revealedAnswer && answered && (
+            <p className="font-medium text-(--ink)">
               Respuesta registrada. Verás la solución al terminar el tiempo.
             </p>
           )}
-          {timerExpired && !revealedAnswer && (
+          {timerExpired && !revealedAnswer && !submitting && (
             <p>Tiempo terminado. Calculando resultados…</p>
           )}
-          {revealedAnswer &&
-            participant?.lastQuizQuestionId === question.id && (
-              <p
-                className="font-bold text-blue-700 dark:text-blue-300"
-                aria-live="polite"
-              >
-                +{participant.lastQuizPoints ?? 0} puntos
-              </p>
-            )}
-          {!answered && !timerExpired && (
+          {!answered && !timerExpired && !submitting && !revealedAnswer && (
             <p>Responde antes de que termine el tiempo.</p>
           )}
         </div>
         <p
-          className="text-2xl font-black text-blue-700 tabular-nums dark:text-blue-300"
+          className="font-mono text-xl font-bold text-(--ochre) tabular-nums sm:text-2xl"
           aria-label="Tu puntuación"
         >
           {animatedScore} puntos
         </p>
       </div>
-      {revealedAnswer && (aggregates?.leaderboard?.length ?? 0) > 0 && (
-        <div className="mt-7 border-t border-gray-200 pt-5 dark:border-gray-700">
-          <h3 className="font-bold">Clasificación</h3>
-          <ol className="mt-3 space-y-2">
-            {aggregates?.leaderboard?.map((entry, index) => (
+
+      {/* Partial Leaderboard */}
+      {revealedAnswer && leaderboard.length > 0 && (
+        <div className="mt-6 border-t border-(--line) pt-5">
+          <h3 className="m-0 font-mono text-xs font-semibold tracking-[0.18em] text-(--muted) uppercase">
+            Clasificación
+          </h3>
+          <ol className="mt-3 space-y-1.5">
+            {leaderboard.map((entry, index) => (
               <li
                 key={entry.uid}
-                className={`flex justify-between gap-4 rounded-lg px-2 py-1 ${entry.uid === uid ? "bg-blue-50 font-bold text-blue-800 dark:bg-blue-950/50 dark:text-blue-300" : ""}`}
+                className={`flex min-h-11 items-center justify-between gap-4 rounded-xl px-3.5 ${
+                  entry.uid === uid
+                    ? "border border-(--ochre)/60 bg-(--ochre)/12 font-semibold text-(--ochre)"
+                    : "bg-(--surface-2) text-(--ink)"
+                }`}
               >
-                <span>
+                <span className="truncate">
                   {index + 1}. {entry.alias}
                 </span>
-                <span className="tabular-nums">{entry.score}</span>
+                <span className="font-mono font-bold tabular-nums">
+                  {entry.score}
+                </span>
               </li>
             ))}
           </ol>

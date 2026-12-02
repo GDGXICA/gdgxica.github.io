@@ -66,6 +66,33 @@ function update(path: string, changes: Record<string, unknown>) {
 vi.mock("firebase-admin", () => ({
   firestore: () => ({
     doc: ref,
+    batch: () => {
+      const ops: Array<() => void> = [];
+      return {
+        update: (
+          document: { path: string },
+          changes: Record<string, unknown>
+        ) => {
+          ops.push(() => update(document.path, changes));
+        },
+        set: (
+          document: { path: string },
+          data: Record<string, unknown>,
+          options?: { merge?: boolean }
+        ) => {
+          ops.push(() => {
+            if (options?.merge) {
+              update(document.path, data);
+            } else {
+              mocks.data.set(document.path, data);
+            }
+          });
+        },
+        commit: async () => {
+          for (const op of ops) op();
+        },
+      };
+    },
     runTransaction: async (callback: (tx: unknown) => Promise<unknown>) =>
       callback({
         get: async (document: { path: string }) => snapshot(document.path),
@@ -139,6 +166,21 @@ describe("finishQuestion", () => {
     await finishQuestion(payload);
     expect(mocks.data.get(`${base}/participants/u1`)).toMatchObject({
       quizScore: 60,
+    });
+  });
+
+  it("scores cleanly even when a participant document is missing", async () => {
+    mocks.data.delete(`${base}/participants/u1`);
+    vi.setSystemTime(new Date(32000));
+    await finishQuestion(payload);
+    expect(mocks.data.get(`${base}/participants/u1`)).toMatchObject({
+      quizScore: 60,
+      lastQuizPoints: 60,
+      lastQuizQuestionId: "q1",
+    });
+    expect(mocks.data.get(`${base}/aggregates/current`)).toMatchObject({
+      revealedAnswers: { q1: "a" },
+      optionCounts: { "q1:a": 1 },
     });
   });
 });

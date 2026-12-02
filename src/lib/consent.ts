@@ -9,10 +9,10 @@
 // KNOWN_POLICY_VERSIONS in functions/src/schemas/credentials.ts in the
 // same change, or every submission starts failing validation.
 
-export const PRIVACY_POLICY_VERSION = "2026-08-01";
+export const PRIVACY_POLICY_VERSION = "2026-12-01";
 
 /** Human-readable form of the version above, for rendering. */
-export const PRIVACY_POLICY_DATE_LABEL = "1 de agosto de 2026";
+export const PRIVACY_POLICY_DATE_LABEL = "1 de diciembre de 2026";
 
 export const CONTACT_EMAIL = "aalvaropc@gmail.com";
 

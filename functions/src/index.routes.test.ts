@@ -39,6 +39,7 @@ vi.mock("firebase-functions/params", () => ({
 
 vi.mock("firebase-functions/v2/firestore", () => ({
   onDocumentWritten: () => ({}),
+  onDocumentCreated: () => ({}),
 }));
 
 vi.mock("firebase-functions/v2/scheduler", () => ({
@@ -101,6 +102,7 @@ const AUDITED_ROUTES = [
   "POST /api/events/:slug/minigames/:id/quiz/answer",
   "POST /api/events/:slug/minigames/:id/poll/answer",
   "DELETE /api/events/:slug/minigames/:id",
+  "POST /api/events/:slug/minigames/session",
   "POST /api/events/:slug/minigames/join",
   "POST /api/events/:slug/credentials",
   "PATCH /api/events/:slug/credentials/:id/image",
@@ -121,8 +123,16 @@ const AUDITED_ROUTES = [
   "POST /api/events/:slug/minigames/:id/bingo/draw",
   "POST /api/events/:slug/minigames/:id/bingo/claim",
   "PATCH /api/events/:slug/minigames/:id/words/:wordId/hidden",
-  "POST /api/certificates/send",
+  "PUT /api/events/:slug/certificates/settings",
+  "POST /api/events/:slug/certificates/people",
+  "POST /api/events/:slug/certificates/send",
+  "POST /api/events/:slug/certificates/cancel",
+  "PATCH /api/events/:slug/certificates/:id",
+  "DELETE /api/events/:slug/certificates/:id",
+  "POST /api/certificates/preview",
+  "POST /api/certificates/manual",
   "POST /api/events/:slug/checkin/import",
+  "POST /api/events/:slug/checkin/manual",
   "POST /api/rebuild",
 ];
 

@@ -10,10 +10,11 @@ interface Props {
   title: string;
   prompt: string;
   maxWordsPerUser: number;
+  closed?: boolean;
 }
 
-const MIN_FONT_REM = 0.85;
-const SCALE_PER_LOG = 0.6;
+const MIN_FONT_REM = 0.9;
+const SCALE_PER_LOG = 0.65;
 
 function localStorageKey(slug: string, instanceId: string): string {
   return `gdg_wordcloud_count_${slug}_${instanceId}`;
@@ -44,6 +45,7 @@ export function WordCloudView({
   title,
   prompt,
   maxWordsPerUser,
+  closed = false,
 }: Props) {
   const { words, loading } = useWordCloud(slug, instanceId);
   const [input, setInput] = useState("");
@@ -63,7 +65,7 @@ export function WordCloudView({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || closed) return;
     if (remaining <= 0) {
       setError(`Ya enviaste tus ${maxWordsPerUser} palabras para este juego.`);
       return;
@@ -86,9 +88,8 @@ export function WordCloudView({
     setError(null);
     try {
       const db = await getFirestore();
-      const { doc, increment, serverTimestamp, setDoc } = await import(
-        "firebase/firestore"
-      );
+      const { doc, increment, serverTimestamp, setDoc } =
+        await import("firebase/firestore");
       const ref = doc(
         db,
         `events/${slug}/minigames/${instanceId}/words/${normalized}`
@@ -108,6 +109,7 @@ export function WordCloudView({
       setSentCount(next);
       writeSentCount(slug, instanceId, next);
       setInput("");
+      navigator.vibrate?.(10);
     } catch (err) {
       setError(err instanceof Error ? err.message : "No pudimos enviar.");
     } finally {
@@ -117,65 +119,96 @@ export function WordCloudView({
 
   return (
     <div>
-      <div className="mb-4">
-        <h2 className="text-primary text-2xl font-semibold">{title}</h2>
-        <p className="text-secondary mt-1 text-sm">{prompt}</p>
+      <div className="mb-5">
+        <h2 className="m-0 font-(family-name:--font-display) text-[clamp(1.5rem,1.25rem+1.2vw,2.1rem)] leading-tight font-bold text-(--ink)">
+          {title}
+        </h2>
+        <p className="mt-1.5 text-(--muted)">{prompt}</p>
       </div>
 
-      <form
-        onSubmit={handleSubmit}
-        className="mb-4 flex flex-col gap-2 sm:flex-row"
-      >
-        <input
-          type="text"
-          value={input}
-          maxLength={WORD_MAX_LENGTH}
-          onChange={(e) => {
-            setInput(e.target.value);
-            setError(null);
-          }}
-          placeholder="Tu palabra..."
-          className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-1 focus:ring-blue-500 focus:outline-none dark:border-gray-600 dark:bg-gray-700 dark:text-white"
-          disabled={remaining === 0}
-        />
-        <button
-          type="submit"
-          disabled={submitting || remaining === 0 || trimmed.length === 0}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
-        >
-          {submitting ? "Enviando..." : "Enviar"}
-        </button>
-      </form>
-      <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
-        Te quedan <strong>{remaining}</strong> de {maxWordsPerUser} palabras.
-      </p>
+      {!closed && (
+        <>
+          <form
+            onSubmit={handleSubmit}
+            className="mb-3 flex flex-col gap-3 sm:flex-row"
+          >
+            <input
+              type="text"
+              value={input}
+              maxLength={WORD_MAX_LENGTH}
+              onChange={(e) => {
+                setInput(e.target.value);
+                setError(null);
+              }}
+              placeholder="Tu palabra..."
+              autoComplete="off"
+              autoCapitalize="sentences"
+              enterKeyHint="send"
+              className="min-h-12 flex-1 rounded-xl border border-(--line-strong) bg-(--surface-2) px-4 py-2.5 text-base text-(--ink) transition-colors placeholder:text-(--muted)/70 hover:border-(--muted) focus:border-(--ochre) disabled:opacity-50"
+              disabled={remaining === 0}
+            />
+            <button
+              type="submit"
+              disabled={submitting || remaining === 0 || trimmed.length === 0}
+              className="nb nb--primary w-full touch-manipulation disabled:opacity-45 sm:w-auto sm:min-w-40"
+            >
+              <span className="nb__label">
+                {submitting ? "Enviando..." : "Enviar"}
+              </span>
+            </button>
+          </form>
+          <p className="mb-5 text-sm text-(--muted)">
+            Te quedan{" "}
+            <strong className="font-mono font-semibold text-(--ochre)">
+              {remaining}
+            </strong>{" "}
+            de {maxWordsPerUser} palabras.
+          </p>
+        </>
+      )}
+
+      {closed && (
+        <p className="mb-4 font-mono text-xs font-semibold tracking-wider text-(--ochre) uppercase">
+          Nube cerrada · Resumen final
+        </p>
+      )}
+
       {error && (
-        <p className="mb-3 text-sm text-red-600 dark:text-red-400" role="alert">
+        <p
+          className="mb-3 border-l-2 border-red-400 pl-3 text-sm text-red-200"
+          role="alert"
+        >
           {error}
         </p>
       )}
 
-      <div className="rounded-lg border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/30">
+      <div className="overflow-hidden rounded-2xl border border-(--line) bg-(--night) px-4 py-6 sm:px-6 sm:py-8">
         {loading && (
-          <p className="text-center text-sm text-gray-500">Cargando nube...</p>
+          <p className="text-center text-sm text-(--muted)">Cargando nube...</p>
         )}
         {!loading && words.length === 0 && (
-          <p className="text-center text-sm text-gray-500">
+          <p className="text-center text-sm text-(--muted)">
             Sé el primero en escribir una palabra.
           </p>
         )}
         {!loading && words.length > 0 && (
-          <ul className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-2">
+          <ul className="flex flex-wrap items-baseline justify-center gap-x-4 gap-y-2 sm:gap-x-5 sm:gap-y-2.5">
             {words.map((w) => {
               const ratio = Math.log(w.count + 1) / Math.log(maxCount + 1);
-              const fontSize = Math.max(
-                MIN_FONT_REM,
-                MIN_FONT_REM + ratio * SCALE_PER_LOG * 2
+              const fontSize = Math.min(
+                2,
+                Math.max(MIN_FONT_REM, MIN_FONT_REM + ratio * SCALE_PER_LOG * 2)
               );
+              const tone =
+                ratio > 0.75
+                  ? "text-(--ochre) font-bold"
+                  : ratio > 0.4
+                    ? "text-(--ink) font-semibold"
+                    : "text-(--muted) font-medium";
               return (
                 <li
                   key={w.id}
-                  className="text-blue-700 dark:text-blue-300"
+                  className={`animate-stage-pop-in max-w-full text-center tracking-[-0.015em] [overflow-wrap:anywhere] ${tone}`}
                   style={{ fontSize: `${fontSize}rem`, lineHeight: 1.2 }}
                 >
                   {w.text}

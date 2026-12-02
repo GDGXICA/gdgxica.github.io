@@ -3,7 +3,12 @@ import { AuthProvider, DevAuthProvider, useAuth } from "./AuthProvider";
 import { LoginScreen } from "./LoginScreen";
 import { isDevPreview } from "@/lib/api";
 import { AdminShell } from "./AdminShell";
-import { ChartRule, LoadingState, buttonClass } from "./ui/atlas";
+import { ChartRule, ErrorState, LoadingState, buttonClass } from "./ui/atlas";
+import {
+  anyAssignmentGrants,
+  eventPermissions,
+  useMyAssignments,
+} from "./useMyAssignments";
 import { Dashboard } from "./Dashboard";
 import { EventList } from "./events/EventList";
 import { EventForm } from "./events/EventForm";
@@ -19,7 +24,8 @@ import { LocationList } from "./locations/LocationList";
 import { MinigameTemplateList } from "./minigame-templates/MinigameTemplateList";
 import { EventMinigameManager } from "./event-minigames/EventMinigameManager";
 import { EventMuralManager } from "./event-mural/EventMuralManager";
-import { CertificateSender } from "./certificates/CertificateSender";
+import { CertificatesHome } from "./certificates/CertificatesHome";
+import { ManualCertificates } from "./certificates/ManualCertificates";
 import { CheckinPanel } from "./checkin/CheckinPanel";
 import { CredentialsPanel } from "./credentials/CredentialsPanel";
 import { RoleMatrix } from "./roles/RoleMatrix";
@@ -82,6 +88,7 @@ const PAGE_PERMISSIONS: Record<string, Permission> = {
   // `users:role:write` y lo comprueba el endpoint.
   "event-staff": "roster:read",
   certificates: "certificates:send",
+  "certificates-manual": "certificates:send",
   checkin: "roster:read",
   // Faltaba, y `renderPage` trata la ausencia como "sin requisito": cualquiera
   // que entrase al panel podía abrir /admin/credentials y recibir la pantalla
@@ -89,7 +96,9 @@ const PAGE_PERMISSIONS: Record<string, Permission> = {
   // deniegan los datos— pero sí justo el agujero que el comentario de arriba
   // dice que no existe. Mismo permiso que el check-in: una credencial son
   // datos personales del asistente, y el panel enseña el DNI.
-  credentials: "roster:read",
+  // Su propio permiso desde que quien solo marca asistencia necesita el
+  // roster pero no las credenciales (DNI, encuesta, fotos).
+  credentials: "credentials:read",
 };
 
 function pageContent(page: string) {
@@ -135,7 +144,9 @@ function pageContent(page: string) {
     case "proposals":
       return <ProposalsPanel />;
     case "certificates":
-      return <CertificateSender />;
+      return <CertificatesHome />;
+    case "certificates-manual":
+      return <ManualCertificates />;
     case "checkin":
       return <CheckinPanel />;
     case "credentials":
@@ -160,14 +171,60 @@ function renderPage(page: string, guards: Guards | null) {
   // devuelve false igual. La lista era una segunda fuente de verdad que había
   // que acordarse de ampliar al añadir una página — y a la que ya se le había
   // olvidado `credentials`.
-  if (
-    required &&
-    !guards.can(required) &&
-    !(guards.profile && canReachByAssignment(guards.profile, required))
-  ) {
+  if (!required || guards.can(required)) return content;
+  if (!(guards.profile && canReachByAssignment(guards.profile, required))) {
     return <AccessDenied role={guards.role} />;
   }
-  return content;
+  // The role reaches the permission by assignment; whether THIS person's
+  // assignments actually grant it is the next question, since an assignment
+  // can be narrowed to some tools only.
+  return (
+    <AssignedPage
+      required={required}
+      profile={guards.profile}
+      role={guards.role}
+    >
+      {content}
+    </AssignedPage>
+  );
+}
+
+/**
+ * Opens a page reached through an event assignment only if an assignment
+ * grants it: the one named by `?slug=` when the URL has it, otherwise any
+ * (the page then offers only the events where that tool is assigned). The
+ * server and the rules decide again on every action; this keeps the panel
+ * from showing a screen that would only answer "sin permisos".
+ */
+function AssignedPage({
+  required,
+  profile,
+  role,
+  children,
+}: {
+  required: Permission;
+  profile: PermissionSubject;
+  role: string | null;
+  children: React.ReactNode;
+}) {
+  const mine = useMyAssignments();
+  if (mine.failed) {
+    return (
+      <ErrorState
+        message="No se pudieron cargar tus eventos asignados."
+        onRetry={mine.retry}
+      />
+    );
+  }
+  if (!mine.assignments) return <LoadingState label="Comprobando tu acceso…" />;
+  const slug =
+    typeof window === "undefined"
+      ? null
+      : new URLSearchParams(window.location.search).get("slug");
+  const allowed = slug
+    ? eventPermissions(profile, mine.assignments, slug).has(required)
+    : anyAssignmentGrants(profile, mine.assignments, required);
+  return allowed ? <>{children}</> : <AccessDenied role={role} />;
 }
 
 function AdminContent({ page, currentPath }: Props) {

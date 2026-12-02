@@ -15,6 +15,7 @@ import {
   MOCK_LOCATIONS,
   MOCK_POSTS,
 } from "./mock-data";
+import { mockCertificates } from "./mock-certificates";
 
 function ok<T>(data: T) {
   return Promise.resolve({ success: true as const, data });
@@ -87,7 +88,15 @@ export const mockApi = {
   listEventStaff: () => ok(MOCK_EVENT_STAFF),
   assignEventStaff: () => ok({ uid: "dev-volunteer" }),
   removeEventStaff: () => ok(null),
-  listMyEvents: () => ok([{ eventSlug: "devfest-2026", role: "volunteer" }]),
+  listMyEvents: () =>
+    ok([
+      {
+        eventSlug: "devfest-2026",
+        role: "volunteer",
+        expiresAt: null,
+        permissions: ["checkin:operate", "roster:read"],
+      },
+    ]),
 
   getMyAccessRequest: () => ok(null),
   createAccessRequest: () => ok({ status: "pending" }),
@@ -177,20 +186,7 @@ export const mockApi = {
       alreadyWon: false,
     }),
 
-  sendCertificates: (data: unknown) => {
-    const recipients =
-      (data as { recipients?: { name: string; email: string }[] })
-        ?.recipients ?? [];
-    return ok({
-      sent: recipients.length,
-      failed: 0,
-      results: recipients.map((r) => ({
-        email: r.email,
-        name: r.name,
-        ok: true,
-      })),
-    });
-  },
+  ...mockCertificates,
 
   importCheckinRoster: (_slug: string, rows: unknown[]) =>
     ok({
@@ -200,6 +196,18 @@ export const mockApi = {
       updated: 0,
       stale: 0,
       unusableTickets: 0,
+      mergedManual: 0,
+    }),
+
+  registerManualCheckinAttendee: (
+    _slug: string,
+    body: { email: string; checkedIn: boolean }
+  ) =>
+    ok({
+      id: "m_mock",
+      source: "manual" as const,
+      email: body.email.trim().toLowerCase(),
+      checkedIn: body.checkedIn,
     }),
 
   uploadMuralPhoto: () => ok({ id: "mural_mock" }),

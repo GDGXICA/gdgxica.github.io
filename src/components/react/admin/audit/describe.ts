@@ -17,6 +17,9 @@ const EXACT: Record<string, string> = {
   "proposal.review": "revisó la propuesta",
   "site.rebuild": "reconstruyó el sitio",
   "checkin.mark": "marcó asistencia de",
+  "checkin.unmark": "desmarcó asistencia de",
+  "checkin.import": "importó el roster de check-in de",
+  "checkin.manual.create": "registró manualmente en check-in a",
   "credential.reminders": "envió recordatorios de credencial",
   "credential.bevy_status": "actualizó el estado en Bevy de",
   "mural.photo.upload": "subió una foto al mural",
@@ -31,6 +34,17 @@ const EXACT: Record<string, string> = {
   "read.users": "consultó el directorio de usuarios",
   "read.audit_log": "consultó la auditoría",
   "read.form_responses": "consultó respuestas de un formulario",
+  "read.certificates": "consultó los certificados de",
+  "certificate.send": "envió certificados",
+  "certificate.settings": "guardó los datos del certificado de",
+  "certificate.person.add": "registró personas para certificado en",
+  "certificate.person.update": "corrigió un certificado de",
+  "certificate.person.remove": "quitó a una persona de los certificados de",
+  "certificate.enqueue": "envió certificados de",
+  "certificate.cancel": "canceló envíos de certificados de",
+  "certificate.preview": "generó una vista previa de certificado",
+  "certificate.manual": "envió certificados manuales",
+  "certificate_email.drain": "envió los certificados en cola",
 };
 
 const RESOURCE: Record<string, string> = {

@@ -43,20 +43,6 @@ const heroEvent = next
     }
   : null;
 
-// The credential section exists only for an event that opted into the
-// credential page; otherwise its button would lead to a 404.
-const credentialEvent =
-  next && next.data.credential?.enabled
-    ? {
-        slug: next.id,
-        name: next.data.name,
-        date: next.data.date,
-        time: next.data.time,
-        venue: next.data.location.name,
-        isVirtual: next.data.isVirtual,
-      }
-    : null;
-
 // The event log pins the next event on the right and lists every other
 // one, upcoming then past, on the left.
 const nextDates = next ? getEventDates(next.data) : null;
@@ -91,6 +77,20 @@ const rows = [...upcoming, ...past]
       upcoming: event.data.status.type === "upcoming",
     };
   });
+
+// The credential section exists only for an event that opted into the
+// credential page; otherwise its button would lead to a 404.
+const credentialEvent =
+  next && next.data.credential?.enabled
+    ? {
+        slug: next.id,
+        name: next.data.name,
+        date: next.data.date,
+        time: next.data.time,
+        venue: next.data.location.name,
+        isVirtual: next.data.isVirtual,
+      }
+    : null;
 
 const photos = (await getCollection("gallery")).slice(0, 8).map((photo) => ({
   src: photo.data.src,
@@ -128,7 +128,7 @@ const metadata = {
 };
 ---
 
-<Layout {...metadata} theme="night">
+<Layout {...metadata}>
   <main>
     <Hero
       event={heroEvent}

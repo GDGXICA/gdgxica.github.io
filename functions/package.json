@@ -14,13 +14,14 @@
     "node": "22"
   },
   "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
     "cors": "^2.8.5",
     "express": "^5.1.0",
-    "express-rate-limit": "^8.7.0",
+    "express-rate-limit": "^8.7.5",
     "firebase-admin": "^13.10.0",
     "firebase-functions": "^7.4.0",
-    "googleapis": "^182.0.0",
-    "nodemailer": "^10.0.15",
+    "googleapis": "^190.0.0",
+    "nodemailer": "^10.6.1",
     "pdf-lib": "^1.17.1",
     "zod": "^4.6.2"
   },
@@ -38,13 +39,13 @@
     "qs": "6.15.2"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.1",
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
-    "@types/node": "^26.5.1",
+    "@types/node": "^26.6.7",
     "@typescript-eslint/eslint-plugin": "^8.71.1",
     "@typescript-eslint/parser": "^8.65.0",
-    "eslint": "^10.10.0",
+    "eslint": "^10.15.0",
     "typescript": "^6.0.3",
     "vitest": "^5.0.1"
   }

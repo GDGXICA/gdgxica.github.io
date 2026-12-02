@@ -1,6 +1,12 @@
 import { getIdToken } from "./auth";
 import { getAppCheckToken } from "./firebase";
+import {
+  clearStoredGuestSession,
+  ensureMinigameSession,
+  getGuestSessionToken,
+} from "./guestSession";
 import { mockApi } from "./mock-api";
+import { recordServerClockSample } from "./serverClock";
 
 const USE_EMULATOR = import.meta.env.PUBLIC_USE_FIREBASE_EMULATOR === "true";
 const API_BASE = "/api";
@@ -12,11 +18,28 @@ export const isDevPreview =
 
 interface ApiResponse<T> {
   success: boolean;
+  status?: number;
   data?: T;
   error?: string;
   message?: string;
 
   code?: string;
+  /**
+   * Validation problems from `validateBody`, with paths like
+   * `recipients.3.email`, so a form can point at the row instead of
+   * showing "Invalid request body".
+   */
+  issues?: { path: string; message: string }[];
+  /** Certificate fields still missing before a send (see eventCertificates). */
+  missing?: string[];
+}
+
+interface RequestOptions {
+  timeoutMs?: number;
+  appCheck?: boolean;
+  participantAuth?: boolean;
+  retries?: number;
+  retryDelayMs?: number;
 }
 
 /**
@@ -77,43 +100,166 @@ export interface Post {
 /** Lo que devuelve el índice: un post sin su cuerpo. */
 export type PostSummary = Omit<Post, "body">;
 
-async function request<T>(
+// Certificates — mirrors functions/src/handlers/eventCertificates.ts.
+
+export type CertificateKind = "attendee" | "volunteer" | "speaker";
+
+export type CertificateStatus =
+  | "pending"
+  | "queued"
+  | "sending"
+  | "sent"
+  | "failed"
+  | "cancelled"
+  | "excluded";
+
+export type CheckinSource = "panel" | "bevy" | "both";
+
+/** Event data printed on a certificate. Times are 24-hour "HH:mm". */
+export interface CertificateSettings {
+  eventName: string;
+  eventDate: string;
+  startTime: string;
+  endTime: string;
+  hours: number;
+}
+
+export interface CertificateItem {
+  id: string;
+  kind: CertificateKind;
+  source: "roster" | "registered" | "manual";
+  rosterId: string | null;
+  firstName: string;
+  lastName: string;
+  name: string;
+  email: string;
+  hours: number | null;
+  status: CertificateStatus;
+  attempts: number;
+  lastError: string | null;
+  sentAt: number | null;
+  queuedAt: number | null;
+  updatedAt: number | null;
+  resendCount: number;
+  overridden: boolean;
+  eventRef: string | null;
+  content: CertificateSettings | null;
+  /** Attendees only: how their attendance is proven, if it still is. */
+  checkin?: CheckinSource | null;
+}
+
+export interface EventCertificates {
+  serverTime: number;
+  settings: CertificateSettings | null;
+  settingsSaved: boolean;
+  attendees: CertificateItem[];
+  people: CertificateItem[];
+  roster: {
+    total: number | null;
+    lastImportAt: number | null;
+    checkedIn: number;
+  };
+  budget: { sentToday: number; cap: number; transport: "gmail" | "resend" };
+}
+
+export interface CertificatePersonInput {
+  firstName: string;
+  lastName: string;
+  email: string;
+  hours?: number | null;
+}
+
+export interface CertificatePersonPatch {
+  rosterId?: string;
+  firstName?: string;
+  lastName?: string;
+  email?: string;
+  hours?: number | null;
+  excluded?: boolean;
+}
+
+export interface ManualCertificatesInput {
+  submissionId: string;
+  kind: CertificateKind;
+  eventSlug: string | null;
+  content: CertificateSettings;
+  recipients: { firstName: string; lastName: string; email: string }[];
+}
+
+function resolveOptions(
+  optionsOrTimeout?: number | RequestOptions
+): RequestOptions {
+  if (typeof optionsOrTimeout === "number") {
+    return { timeoutMs: optionsOrTimeout };
+  }
+  return optionsOrTimeout ?? {};
+}
+
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 502 || status === 503 || status === 504;
+}
+
+function wait(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractEventSlugFromPath(path: string): string | null {
+  const match = /^\/events\/([^/]+)\//.exec(path);
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+async function singleRequest<T>(
   method: string,
   path: string,
-  body?: unknown,
-  timeoutMs?: number
-): Promise<ApiResponse<T>> {
+  body: unknown,
+  options: RequestOptions
+): Promise<{
+  response: ApiResponse<T>;
+  retryable: boolean;
+  usedGuestToken?: boolean;
+}> {
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<ApiResponse<T>>((resolve) => {
-    if (timeoutMs !== undefined) {
+  const timedOut = new Promise<{
+    response: ApiResponse<T>;
+    retryable: boolean;
+    usedGuestToken?: boolean;
+  }>((resolve) => {
+    if (options.timeoutMs !== undefined) {
       timeout = setTimeout(() => {
         controller.abort();
         resolve({
-          success: false,
-          error:
-            "El servidor tardó demasiado en responder. Inténtalo de nuevo.",
+          response: {
+            success: false,
+            error:
+              "El servidor tardó demasiado en responder. Inténtalo de nuevo.",
+          },
+          retryable: true,
         });
-      }, timeoutMs);
+      }, options.timeoutMs);
     }
   });
 
-  const operation = (async (): Promise<ApiResponse<T>> => {
+  const operation = (async (): Promise<{
+    response: ApiResponse<T>;
+    retryable: boolean;
+    usedGuestToken?: boolean;
+  }> => {
     try {
-      // Inside the try: getIdToken() reaches the network to refresh an expired
-      // token, so it throws when identitytoolkit is blocked or offline. Left
-      // outside, that throw escaped request() entirely and every caller had to
-      // guard it — which none of them did.
-      const token = await getIdToken();
+      const guestToken = options.participantAuth
+        ? getGuestSessionToken()
+        : null;
+      const token = guestToken ?? (await getIdToken());
       if (!token) {
-        return { success: false, error: "Not authenticated" };
+        return {
+          response: { success: false, error: "Not authenticated" },
+          retryable: false,
+        };
       }
 
-      // Proves the call came from this web app rather than a script that
-      // minted an anonymous token elsewhere. Omitted when unavailable; the
-      // server decides what that means.
-      const appCheckToken = await getAppCheckToken();
+      const appCheckToken = options.appCheck ? await getAppCheckToken() : null;
 
+      const requestStartedAt = Date.now();
       const res = await fetch(`${API_BASE}${path}`, {
         method,
         signal: controller.signal,
@@ -125,29 +271,54 @@ async function request<T>(
         body: body ? JSON.stringify(body) : undefined,
       });
 
+      const endedAt = Date.now();
+      const serverTimeHeader = res.headers?.get("X-Server-Time-Ms");
+      if (serverTimeHeader) {
+        const parsedServerMs = Number(serverTimeHeader);
+        if (Number.isFinite(parsedServerMs)) {
+          recordServerClockSample(
+            parsedServerMs,
+            Math.round((requestStartedAt + endedAt) / 2),
+            endedAt - requestStartedAt
+          );
+        }
+      }
+
       if (!res.ok) {
         const fallback =
           res.status === 401 || res.status === 403
             ? "Sesión expirada o sin permisos. Vuelve a iniciar sesión."
             : `Error ${res.status}`;
-        // El cuerpo puede no ser JSON (p. ej. una página de error HTML).
         const data = await res.json().catch(() => null);
         return {
-          success: false,
-          error: data?.error || data?.message || fallback,
-
-          ...(typeof data?.code === "string" ? { code: data.code } : {}),
+          response: {
+            success: false,
+            status: res.status,
+            error: data?.error || data?.message || fallback,
+            ...(typeof data?.code === "string" ? { code: data.code } : {}),
+            ...(Array.isArray(data?.issues) ? { issues: data.issues } : {}),
+            ...(Array.isArray(data?.missing) ? { missing: data.missing } : {}),
+          },
+          retryable: isRetryableStatus(res.status),
+          usedGuestToken: Boolean(guestToken),
         };
       }
 
-      return (await res.json()) as ApiResponse<T>;
+      return {
+        response: (await res.json()) as ApiResponse<T>,
+        retryable: false,
+        usedGuestToken: Boolean(guestToken),
+      };
     } catch (err) {
       return {
-        success: false,
-        error:
-          err instanceof DOMException && err.name === "AbortError"
-            ? "El servidor tardó demasiado en responder. Inténtalo de nuevo."
-            : "No se pudo conectar con el servidor.",
+        response: {
+          success: false,
+          error:
+            err instanceof DOMException && err.name === "AbortError"
+              ? "El servidor tardó demasiado en responder. Inténtalo de nuevo."
+              : "No se pudo conectar con el servidor.",
+        },
+        retryable: true,
       };
     }
   })();
@@ -157,6 +328,57 @@ async function request<T>(
   } finally {
     if (timeout !== undefined) clearTimeout(timeout);
   }
+}
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  optionsOrTimeout?: number | RequestOptions
+): Promise<ApiResponse<T>> {
+  const options = resolveOptions(optionsOrTimeout);
+  const maxRetries = options.retries ?? 0;
+  const baseDelay = options.retryDelayMs ?? 300;
+
+  let lastResult: ApiResponse<T> = {
+    success: false,
+    error: "No se pudo conectar con el servidor.",
+  };
+  let refreshedGuestSession = false;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const { response, retryable, usedGuestToken } = await singleRequest<T>(
+      method,
+      path,
+      body,
+      options
+    );
+    lastResult = response;
+    if (
+      !response.success &&
+      response.status === 401 &&
+      usedGuestToken &&
+      !refreshedGuestSession
+    ) {
+      refreshedGuestSession = true;
+      clearStoredGuestSession();
+      const slug = extractEventSlugFromPath(path);
+      if (slug) {
+        const renewed = await ensureMinigameSession(slug);
+        if (renewed) {
+          attempt -= 1;
+          continue;
+        }
+      }
+    }
+    if (response.success || !retryable || attempt === maxRetries) {
+      return response;
+    }
+    const jitter = Math.floor(Math.random() * 150);
+    await wait(baseDelay * 2 ** attempt + jitter);
+  }
+
+  return lastResult;
 }
 
 const realApi = {
@@ -246,7 +468,15 @@ const realApi = {
     request("PUT", `/events/${slug}/staff/${uid}`, data),
   removeEventStaff: (slug: string, uid: string) =>
     request("DELETE", `/events/${slug}/staff/${uid}`),
-  listMyEvents: () => request("GET", "/me/events"),
+  listMyEvents: () =>
+    request<
+      {
+        eventSlug: string;
+        role: string | null;
+        expiresAt?: unknown;
+        permissions: string[] | null;
+      }[]
+    >("GET", "/me/events"),
 
   // Access — solicitudes e invitaciones
   getMyAccessRequest: () => request("GET", "/access/requests/me"),
@@ -302,17 +532,26 @@ const realApi = {
     request(
       "PATCH",
       `/events/${encodeURIComponent(slug)}/minigames/${id}/state`,
-      { state }
+      { state },
+      { timeoutMs: 25_000 }
     ),
   advanceQuizQuestion: (slug: string, id: string) =>
-    request(
+    request<{
+      id: string;
+      currentQuestionIndex: number;
+      currentQuestionStartedAt?: { seconds: number; nanoseconds: number };
+    }>(
       "POST",
-      `/events/${encodeURIComponent(slug)}/minigames/${id}/quiz/advance`
+      `/events/${encodeURIComponent(slug)}/minigames/${id}/quiz/advance`,
+      undefined,
+      { timeoutMs: 25_000 }
     ),
   advancePollQuestion: (slug: string, id: string) =>
-    request(
+    request<{ id: string; currentQuestionIndex: number }>(
       "POST",
-      `/events/${encodeURIComponent(slug)}/minigames/${id}/poll/advance`
+      `/events/${encodeURIComponent(slug)}/minigames/${id}/poll/advance`,
+      undefined,
+      { timeoutMs: 25_000 }
     ),
   answerQuizQuestion: (
     slug: string,
@@ -323,7 +562,13 @@ const realApi = {
     request(
       "POST",
       `/events/${encodeURIComponent(slug)}/minigames/${id}/quiz/answer`,
-      { questionId, optionId }
+      { questionId, optionId },
+      {
+        timeoutMs: 10_000,
+        retries: 2,
+        retryDelayMs: 350,
+        participantAuth: true,
+      }
     ),
   answerPollQuestion: (
     slug: string,
@@ -334,13 +579,22 @@ const realApi = {
     request(
       "POST",
       `/events/${encodeURIComponent(slug)}/minigames/${id}/poll/answer`,
-      { questionId, optionId }
+      { questionId, optionId },
+      {
+        timeoutMs: 10_000,
+        retries: 2,
+        retryDelayMs: 350,
+        participantAuth: true,
+      }
     ),
   removeMinigameFromEvent: (slug: string, id: string) =>
     request("DELETE", `/events/${encodeURIComponent(slug)}/minigames/${id}`),
 
-  // Public participant join (anon-friendly)
-  joinEventMinigames: (slug: string, data: { alias: string }) =>
+  // Public participant join (guest-session or anon-friendly)
+  joinEventMinigames: (
+    slug: string,
+    data: { alias: string; instanceId?: string }
+  ) =>
     request<{
       alias: string;
       instances: {
@@ -349,7 +603,12 @@ const realApi = {
         joined: boolean;
         bingoCard?: string[];
       }[];
-    }>("POST", `/events/${encodeURIComponent(slug)}/minigames/join`, data),
+    }>("POST", `/events/${encodeURIComponent(slug)}/minigames/join`, data, {
+      timeoutMs: 10_000,
+      retries: 2,
+      retryDelayMs: 350,
+      participantAuth: true,
+    }),
 
   // Public credential submission (anon-friendly).
   //
@@ -361,7 +620,10 @@ const realApi = {
       credentialId: string;
       sequenceNumber: number;
       groupLetter: string;
-    }>("POST", `/events/${encodeURIComponent(slug)}/credentials`, data, 30_000),
+    }>("POST", `/events/${encodeURIComponent(slug)}/credentials`, data, {
+      timeoutMs: 30_000,
+      appCheck: true,
+    }),
 
   // Attaches the composed card after creation. A separate call because the
   // group letter comes from a server-assigned sequence number, so the
@@ -375,7 +637,7 @@ const realApi = {
       "PATCH",
       `/events/${encodeURIComponent(slug)}/credentials/${id}/image`,
       data,
-      30_000
+      { timeoutMs: 30_000, appCheck: true }
     ),
 
   // Credential administration (organizer-level).
@@ -460,14 +722,18 @@ const realApi = {
   spinRoulette: (slug: string, id: string) =>
     request<{ winnerId: string; alias: string; spinNumber: number }>(
       "POST",
-      `/events/${encodeURIComponent(slug)}/minigames/${id}/roulette/spin`
+      `/events/${encodeURIComponent(slug)}/minigames/${id}/roulette/spin`,
+      undefined,
+      { timeoutMs: 25_000 }
     ),
 
   // Classic bingo: the admin calls a ball (admin-only)...
   drawBingoBall: (slug: string, id: string) =>
     request<{ term: string; drawCount: number; remaining: number }>(
       "POST",
-      `/events/${encodeURIComponent(slug)}/minigames/${id}/bingo/draw`
+      `/events/${encodeURIComponent(slug)}/minigames/${id}/bingo/draw`,
+      undefined,
+      { timeoutMs: 12_000 }
     ),
   // ...and the participant claims the line. Verified server-side against
   // the balls actually called, so nothing here is taken on trust.
@@ -484,13 +750,88 @@ const realApi = {
       `/events/${encodeURIComponent(slug)}/minigames/${id}/bingo/claim`
     ),
 
-  // Certificates (generated on the fly + emailed; nothing is stored)
-  sendCertificates: (data: unknown) =>
+  // Certificates. Sending is a queue on the server: these calls decide who
+  // gets what, and a background drain emails them within seconds.
+  getEventCertificates: (slug: string) =>
+    request<EventCertificates>(
+      "GET",
+      `/events/${encodeURIComponent(slug)}/certificates`
+    ),
+  pollEventCertificates: (slug: string, since: number) =>
+    request<{ serverTime: number; changes: CertificateItem[] }>(
+      "GET",
+      `/events/${encodeURIComponent(slug)}/certificates?since=${since}`
+    ),
+  getCertificateSettings: (slug: string) =>
+    request<{ settings: CertificateSettings | null; settingsSaved: boolean }>(
+      "GET",
+      `/events/${encodeURIComponent(slug)}/certificates/settings`
+    ),
+  saveCertificateSettings: (slug: string, settings: CertificateSettings) =>
+    request<{ settings: CertificateSettings; settingsSaved: boolean }>(
+      "PUT",
+      `/events/${encodeURIComponent(slug)}/certificates/settings`,
+      settings
+    ),
+  addCertificatePeople: (
+    slug: string,
+    kind: "volunteer" | "speaker",
+    people: CertificatePersonInput[]
+  ) =>
     request<{
-      sent: number;
-      failed: number;
-      results: { email: string; name: string; ok: boolean; error?: string }[];
-    }>("POST", "/certificates/send", data),
+      added: CertificateItem[];
+      skipped: { email: string; reason: string }[];
+    }>("POST", `/events/${encodeURIComponent(slug)}/certificates/people`, {
+      kind,
+      people,
+    }),
+  updateCertificatePerson: (
+    slug: string,
+    id: string,
+    patch: CertificatePersonPatch
+  ) =>
+    request<{ certificate: CertificateItem; previousId: string | null }>(
+      "PATCH",
+      `/events/${encodeURIComponent(slug)}/certificates/${encodeURIComponent(id)}`,
+      patch
+    ),
+  removeCertificatePerson: (slug: string, id: string) =>
+    request<{ id: string }>(
+      "DELETE",
+      `/events/${encodeURIComponent(slug)}/certificates/${encodeURIComponent(id)}`
+    ),
+  enqueueCertificates: (
+    slug: string,
+    body: { kind: CertificateKind; ids: string[]; resend?: boolean }
+  ) =>
+    request<{ queued: number; skipped: { id: string; reason: string }[] }>(
+      "POST",
+      `/events/${encodeURIComponent(slug)}/certificates/send`,
+      body
+    ),
+  cancelCertificates: (slug: string, ids: string[]) =>
+    request<{ cancelled: number; skipped: { id: string; reason: string }[] }>(
+      "POST",
+      `/events/${encodeURIComponent(slug)}/certificates/cancel`,
+      { ids }
+    ),
+  previewCertificate: (body: {
+    kind: CertificateKind;
+    name: string;
+    content: CertificateSettings;
+    hours?: number | null;
+  }) => request<{ pdfBase64: string }>("POST", "/certificates/preview", body),
+  listManualCertificates: () =>
+    request<{ serverTime: number; items: CertificateItem[] }>(
+      "GET",
+      "/certificates/manual"
+    ),
+  createManualCertificates: (body: ManualCertificatesInput) =>
+    request<{ queued: number; existing: number; duplicates: number }>(
+      "POST",
+      "/certificates/manual",
+      body
+    ),
 
   // On-site check-in. Only the roster import goes through the API —
   // volunteers toggle check-in directly against Firestore so the write
@@ -503,7 +844,28 @@ const realApi = {
       updated: number;
       stale: number;
       unusableTickets: number;
+      mergedManual?: number;
     }>("POST", `/events/${encodeURIComponent(slug)}/checkin/import`, { rows }),
+
+  registerManualCheckinAttendee: (
+    slug: string,
+    body: {
+      firstName: string;
+      lastName: string;
+      email: string;
+      ticketTitle: string;
+      dni?: string;
+      heardAbout?: string;
+      checkedIn: boolean;
+    }
+  ) =>
+    request<{
+      id: string;
+      source: "manual";
+      email: string;
+      checkedIn: boolean;
+      existingId?: string;
+    }>("POST", `/events/${encodeURIComponent(slug)}/checkin/manual`, body),
 
   uploadMuralPhoto: (
     slug: string,
@@ -519,7 +881,8 @@ const realApi = {
     request<{ id: string; duplicate?: boolean }>(
       "POST",
       `/events/${encodeURIComponent(slug)}/mural/photos`,
-      body
+      body,
+      { appCheck: true }
     ),
 
   requestMuralRemoval: (slug: string, id: string, note: string) =>

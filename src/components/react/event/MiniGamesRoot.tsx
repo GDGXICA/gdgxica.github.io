@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { signInAnonymouslyIfNeeded } from "@/lib/firebase";
+import { ensureMinigameSession } from "@/lib/guestSession";
 import type { PollConfig, QuizConfig } from "../admin/minigame-templates/types";
 import { BingoCardView } from "./BingoCardView";
 import { JoinModal } from "./JoinModal";
@@ -50,7 +51,7 @@ export function MiniGamesRoot({ slug }: Props) {
   );
   const [forcePlay] = useState<boolean>(() => readForcePlay());
 
-  const { loading, liveInstances } = useLiveMinigames(authReady ? slug : null);
+  const { loading, liveInstances } = useLiveMinigames(slug);
 
   // Sign in anonymously (or reuse current user) on mount. We capture the
   // resulting uid so the gameplay components (bingo card, word cloud)
@@ -59,6 +60,14 @@ export function MiniGamesRoot({ slug }: Props) {
     let cancelled = false;
     (async () => {
       try {
+        const guest = await ensureMinigameSession(slug);
+        if (guest) {
+          if (!cancelled) {
+            setUid(guest.uid);
+            setAuthReady(true);
+          }
+          return;
+        }
         const user = await signInAnonymouslyIfNeeded();
         if (!cancelled) {
           setUid(user?.uid ?? null);
@@ -71,7 +80,7 @@ export function MiniGamesRoot({ slug }: Props) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [slug]);
 
   // Instance IDs the participant has a Firestore participant doc for.
   // /join only creates docs for currently-live instances, so if the quiz
@@ -205,8 +214,11 @@ export function MiniGamesRoot({ slug }: Props) {
 
       {indicatorAlias && (
         <div className="container my-4 flex items-center justify-center">
-          <div className="flex items-center gap-2 rounded-full border border-green-200 bg-green-50 px-4 py-2 text-sm text-green-700 shadow-sm dark:border-green-800 dark:bg-green-900/20 dark:text-green-400">
-            <span aria-hidden>🎉</span>
+          <div className="flex items-center gap-2.5 rounded-(--radius-sm) border border-(--line-strong) bg-(--surface-1) px-4 py-2 text-[0.9375rem] text-(--muted)">
+            <span
+              aria-hidden
+              className="h-2 w-2 shrink-0 rounded-full bg-(--g-green)"
+            />
             <span>
               Conectado como <strong>{indicatorAlias}</strong> ·{" "}
               {liveInstances.length} juego{liveInstances.length !== 1 && "s"} en
@@ -224,15 +236,10 @@ export function MiniGamesRoot({ slug }: Props) {
           }`}
           aria-label="Participación en vivo"
         >
-          <h2 className="text-primary mb-4 text-2xl font-semibold">
-            Participación en vivo
-          </h2>
+          <h2 className="n-head mt-0 mb-6">Participación en vivo</h2>
           <div className="space-y-6">
             {globalLive.map((inst) => (
-              <div
-                key={inst.id}
-                className="border-gray-custom rounded-lg border p-6 shadow-sm"
-              >
+              <div key={inst.id} className="n-panel p-5 sm:p-7">
                 {inst.type === "wordcloud" && (
                   <WordCloudView
                     slug={slug}
@@ -274,7 +281,7 @@ export function MiniGamesRoot({ slug }: Props) {
 
       {step === "joined" && uid && realtimeLive.length > 0 && (
         <div
-          className="border-primary fixed inset-x-0 bottom-0 z-40 max-h-[70vh] overflow-y-auto border-t-4 bg-white/95 p-4 shadow-2xl backdrop-blur-sm dark:bg-gray-900/95"
+          className="fixed inset-x-0 bottom-0 z-40 max-h-[75dvh] overflow-y-auto overscroll-contain border-t-2 border-(--ochre) bg-(--surface-1) p-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-24px_60px_-20px_rgb(0_0_0/0.7)] sm:p-4"
           role="region"
           aria-label="Juegos en tiempo real"
           aria-live="assertive"
@@ -283,7 +290,7 @@ export function MiniGamesRoot({ slug }: Props) {
             {realtimeLive.map((inst) => (
               <div
                 key={inst.id}
-                className="rounded-2xl bg-white p-6 shadow-2xl dark:bg-gray-800"
+                className="rounded-(--radius) border border-(--line) bg-(--night) p-5 sm:p-6"
               >
                 {inst.type === "poll" && inst.config && (
                   <PollOverlay
@@ -293,6 +300,10 @@ export function MiniGamesRoot({ slug }: Props) {
                     alias={alias ?? "Anónimo"}
                     title={inst.title}
                     config={inst.config as unknown as PollConfig}
+                    currentQuestionIndex={
+                      inst.currentQuestionIndex ??
+                      (inst.config.question ? 0 : -1)
+                    }
                   />
                 )}
                 {inst.type === "quiz" && inst.config && (

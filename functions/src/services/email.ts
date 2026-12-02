@@ -1,4 +1,4 @@
-import nodemailer, { type Transporter } from "nodemailer";
+import type { Transporter } from "nodemailer";
 import { GMAIL_USER, GMAIL_APP_PASSWORD } from "../config";
 
 // Single transporter reused across invocations within a warm instance.
@@ -9,8 +9,12 @@ let transporter: Transporter | null = null;
 // Exported so credentialEmail.ts sends through the SAME pooled connection.
 // A second transport would authenticate separately and reintroduce exactly
 // the "454-4.7.0 Too many login attempts" failure the pool exists to avoid.
-export function getTransporter(): Transporter {
+export async function getTransporter(): Promise<Transporter> {
   if (transporter) return transporter;
+  const nodemailerModule = await import("nodemailer");
+  const nodemailer =
+    (nodemailerModule as unknown as { default?: typeof nodemailerModule })
+      .default ?? nodemailerModule;
   // Pool a single authenticated connection across messages. Without
   // pooling, every sendMail opens TCP+TLS+AUTH from scratch; with the
   // batch handler running multiple workers in parallel that triggers
@@ -28,13 +32,6 @@ export function getTransporter(): Transporter {
     },
   });
   return transporter;
-}
-
-export interface CertificateEmail {
-  to: string;
-  recipientName: string;
-  eventName: string;
-  pdf: Uint8Array;
 }
 
 // Collapse any control characters (CR/LF included) to a space so a
@@ -68,7 +65,8 @@ async function sendPlain(
   bodyHtml: string,
   bodyText: string
 ) {
-  await getTransporter().sendMail({
+  const client = await getTransporter();
+  await client.sendMail({
     from: `"${FROM_NAME}" <${GMAIL_USER.value()}>`,
     to,
     subject: singleLine(subject),
@@ -146,49 +144,6 @@ export async function sendAccessDecisionEmail(mail: {
     `Hola,\n\nPor ahora no hemos podido aprobar tu solicitud.\n${noteText}\n` +
       `Gracias por el interés.\n\nComunidad GDG ICA`
   );
-}
-
-/** Sends one certificate email with the PDF attached. */
-export async function sendCertificateEmail(
-  mail: CertificateEmail
-): Promise<void> {
-  const fromName = "GDG ICA";
-  const eventName = singleLine(mail.eventName);
-  const recipientName = singleLine(mail.recipientName);
-  const subject = `Tu certificado de participación — ${eventName}`;
-  // ASCII slug for the attachment filename: NFD splits accents into
-  // base + combining mark, then we strip everything non-ASCII and keep
-  // only [a-z0-9] runs as dashes.
-  const safeFile = mail.eventName
-    .normalize("NFD")
-    .replace(/[^\x20-\x7E]/g, "")
-    .replace(/[^a-zA-Z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .toLowerCase()
-    .slice(0, 60);
-
-  await getTransporter().sendMail({
-    from: `"${fromName}" <${GMAIL_USER.value()}>`,
-    to: mail.to,
-    subject,
-    text:
-      `Hola ${recipientName},\n\n` +
-      `¡Gracias por participar en ${eventName}! ` +
-      `Adjuntamos tu certificado de participación en PDF.\n\n` +
-      `Un abrazo,\nComunidad GDG ICA`,
-    html:
-      `<p>Hola <strong>${htmlEscape(recipientName)}</strong>,</p>` +
-      `<p>¡Gracias por participar en <strong>${htmlEscape(eventName)}</strong>! ` +
-      `Adjuntamos tu certificado de participación en PDF.</p>` +
-      `<p>Un abrazo,<br/>Comunidad GDG ICA</p>`,
-    attachments: [
-      {
-        filename: `certificado-${safeFile || "gdg-ica"}.pdf`,
-        content: Buffer.from(mail.pdf),
-        contentType: "application/pdf",
-      },
-    ],
-  });
 }
 
 /**
