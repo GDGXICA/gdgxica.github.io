@@ -1,80 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Reads the caller's user doc from users/{uid}. Costs one billed
-    // document read per rule evaluation, so on a roster subscribe it is ~1
-    // extra read per attendee doc. Fine at event scale; if the roster ever
-    // reaches thousands, move the role into a custom auth claim
-    // (request.auth.token.role), which is free — at the cost of revocation
-    // no longer being immediate.
     function callerDoc() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
-    // Mirrors ROLE_BUNDLES in functions/src/auth/permissions.ts. Rules have
-    // no imports, so the lists in roleHasGlobal/roleHasPerEvent are kept in
-    // step by hand — and checked: functions/src/auth/permissions.test.ts
-    // parses them and fails if they drift from the bundles. Only the
-    // permissions actually enforced here (RULES_ENFORCED_PERMISSIONS) are
-    // spelled out.
-    //
-    // Deliberately NOT a role hierarchy: `volunteer` holds roster/check-in
-    // only inside events it is assigned to, which a ranking cannot express.
     function callerIsActive(u) {
       return !('status' in u) || u.status != 'suspended';
     }
 
-    // `users/{uid}.revocations` resta sobre lo que concede el rol, y la API la
-    // aplica en cada petición (ver `effectivePermissions`). Aquí no se miraba,
-    // así que revocarle `roster:read` a un organizador le quitaba la mitad del
-    // panel que pasa por la API y le dejaba intacta la suscripción directa al
-    // roster — que es precisamente donde están los nombres y los correos.
-    //
-    // Los `grants` sí que NO se evalúan, y es una limitación consciente: el
-    // lenguaje de reglas no sabe recorrer una lista de mapas, así que un grant
-    // con caducidad no es expresable sin denormalizar el modelo entero. Dar
-    // acceso a un evento concreto se hace con la asignación de staff. Ver
-    // RULES_ENFORCED_PERMISSIONS en functions/src/auth/permissions.ts.
     function notRevoked(u, perm) {
       return !('revocations' in u) || !(perm in u.revocations);
     }
 
-    // Global (non-event-scoped) holders of a permission.
     function roleHasGlobal(role, perm) {
       return role == 'admin'
           || (role == 'organizer'
               && perm in ['roster:read', 'checkin:operate', 'credentials:read', 'mural:moderate']);
     }
 
-    // Roles whose permission only applies inside an assigned event.
     function roleHasPerEvent(role, perm) {
       return role == 'volunteer'
           && perm in ['roster:read', 'checkin:operate', 'credentials:read', 'mural:moderate'];
     }
 
-    // Lo que concede una asignación SIN lista de permisos (anterior a las
-    // capacidades): LEGACY_STAFF_PERMISSIONS en functions/src/auth/
-    // permissions.ts, solo con los permisos que aplican las reglas. Congelado
-    // a propósito: que el paquete del voluntario crezca no amplía en silencio
-    // a quien ya estaba asignado. El test de sincronía lo comprueba.
     function legacyStaffHas(perm) {
       return perm in ['roster:read', 'checkin:operate', 'credentials:read'];
     }
 
-    // An assignment with no expiresAt never expires; one with a past date
-    // stops granting on its own, so nobody has to remember to revoke it.
-    //
-    // A single get() rather than exists()+get(): a missing document comes
-    // back as null, and binding it to a local keeps this to one document
-    // access. On a roster subscribe this runs once per attendee doc, so the
-    // difference is a real bill, not a micro-optimisation.
-    //
-    // The assignment may also narrow WHAT it grants: `permissions` lists the
-    // per-event permissions chosen for this person in this event (a
-    // volunteer assigned only to the mural does not read the roster). No
-    // list means the whole role bundle — assignments made before capabilities
-    // existed. A list that is not a list makes `in` fail, and the read is
-    // denied. Same document, so no extra read.
     function isEventStaff(eventSlug, perm) {
       let staff = get(/databases/$(database)/documents/events/$(eventSlug)/staff/$(request.auth.uid));
       return staff != null
@@ -87,9 +40,6 @@ service cloud.firestore {
                      && perm in staff.data.permissions));
     }
 
-    // Permission for an action on a specific event. The caller's doc is read
-    // once and bound, and the cheap global check runs first so the staff
-    // lookup is only paid when it can still change the answer.
     function canOnEvent(perm, eventSlug) {
       return request.auth != null
              && canOnEventWith(callerDoc(), perm, eventSlug);
@@ -104,23 +54,6 @@ service cloud.firestore {
              );
     }
 
-    // True when the 16-cell bingo card `m` (row-major) has a fully marked
-    // row, column or diagonal. Mirrors ALL_LINES in src/lib/bingo.ts.
-    // Rules cannot loop, so the ten lines are spelled out. Only reached
-    // when bingoMarked is already asserted to be a 16-element list, so the
-    // fixed indexing is safe.
-    // True when this instance is a classic bingo — the mode where an
-    // admin calls the terms out loud. There, a win is not something a
-    // client may assert at all: the Cloud Function recomputes the card
-    // against the balls it actually called and writes bingoWonAt itself
-    // with the Admin SDK, which bypasses these rules. Conference-mode
-    // bingo has nobody calling, so self-reported marks are all there is
-    // and the line check below is the only guard available.
-    // Defaults to false in two ways, both deliberate: an instance written
-    // before classic mode existed has no `classic` key, and a participant
-    // whose parent instance is missing entirely would otherwise make the
-    // get() error out and deny a legitimate conference-mode win. Neither
-    // case is a classic bingo, so neither should block one.
     function isClassicBingo(eventSlug, instanceId) {
       return exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId))
           && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId))
@@ -143,30 +76,9 @@ service cloud.firestore {
     match /users/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
 
-      // Self-registration fallback for the client (the normal path is
-      // /api/auth/register via the Admin SDK). Pinned to a bare `member`
-      // doc: without the grants/revocations clauses a caller could sign up
-      // handing themselves `users:role:write` in the same write, since
-      // grants are additive over the role. `role == "member"` alone stopped
-      // being sufficient the moment per-user grants existed.
-      allow create: if request.auth != null
-                    && request.auth.uid == userId
-                    && request.resource.data.role == "member"
-                    && (!('status' in request.resource.data)
-                        || request.resource.data.status == 'active')
-                    && (!('grants' in request.resource.data)
-                        || request.resource.data.grants.size() == 0)
-                    && (!('revocations' in request.resource.data)
-                        || request.resource.data.revocations.size() == 0);
-
-      // Roles, grants, suspension and staff assignments are changed only
-      // through the API, which enforces the no-escalation and last-admin
-      // guards. Nothing about access control is client-writable.
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
-    // Per-event staff assignments. Readable by the assignee so the panel can
-    // show which events they may operate; written only by Cloud Functions.
     match /events/{eventSlug}/staff/{staffUid} {
       allow read: if request.auth != null
                   && (request.auth.uid == staffUid
@@ -175,34 +87,20 @@ service cloud.firestore {
     }
 
     match /audit_log/{logId} {
-      // Readable only through GET /api/audit, which checks `audit:read`.
-      // Never client-writable: an append-only log that its own subjects can
-      // edit is not a log.
       allow read, write: if false;
     }
 
-    // Access requests. Someone may read their own to see whether it is still
-    // pending, but reviewing and deciding go through the API so the
-    // no-escalation guard always runs.
     match /access_requests/{userId} {
       allow read: if request.auth != null && request.auth.uid == userId;
       allow write: if false;
     }
 
-    // Content proposals. Readable by their author so the panel can show the
-    // review outcome; every mutation goes through the API, which revalidates
-    // the payload and decides who may review or publish. Client writes are
-    // closed so an author cannot flip their own proposal to `approved`.
     match /proposals/{proposalId} {
       allow read: if request.auth != null
                   && resource.data.createdBy == request.auth.uid;
       allow write: if false;
     }
 
-    // Invitations are fully closed to clients. They hold `tokenHash`, and
-    // although a hash cannot be redeemed, there is no reason to expose who
-    // was invited to what. Creating, revoking and redeeming all run through
-    // the API, which verifies the redeemer's email matches the invitee.
     match /invitations/{invitationId} {
       allow read, write: if false;
     }
@@ -216,7 +114,6 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Per-event mini-game instances and their subcollections.
     match /events/{eventSlug} {
       allow read: if true;
       allow write: if false;
@@ -235,40 +132,16 @@ service cloud.firestore {
                         && (!('bingoMarked' in request.resource.data)
                             || (request.resource.data.bingoMarked is list
                                 && request.resource.data.bingoMarked.size() == 16))
-                        // A win is server-verified, not self-reported. Only
-                        // gate the write that actually SETS bingoWonAt (it
-                        // is in affectedKeys then); later marking that keeps
-                        // the same win value passes untouched. Without this,
-                        // any participant could open the console and write
-                        // bingoWonAt with an empty card.
                         && (!request.resource.data.diff(resource.data)
                               .affectedKeys().hasAny(['bingoWonAt'])
                             || (request.resource.data.bingoMarked is list
                                 && request.resource.data.bingoMarked.size() == 16
                                 && bingoHasLine(request.resource.data.bingoMarked)
-                                // Pin to server time so a cheater cannot
-                                // backdate the win to jump the winners queue.
                                 && request.resource.data.bingoWonAt == request.time
-                                // In classic mode the line check is not
-                                // enough: marks are only legitimate for
-                                // balls that were actually called, and
-                                // rules cannot cross-reference the card
-                                // against the called list. So the client
-                                // is shut out entirely and /bingo/claim
-                                // does the verifying.
                                 && !isClassicBingo(eventSlug, instanceId)));
           allow delete: if false;
         }
 
-        // Classic-bingo bookkeeping, both server-only and both secret by
-        // design rather than by omission:
-        //   secret/draw  — the full calling sequence. Readable would mean
-        //     every attendee knows every ball in advance.
-        //   slots/{uid}  — which ball each card wins on. Participant docs
-        //     are world-readable, so this is the one place that can hold
-        //     the reservation without spoiling the surprise.
-        // The root catch-all already denies both; stated here so a later
-        // refactor cannot widen them by accident.
         match /secret/{docId} {
           allow read, write: if false;
         }
@@ -300,11 +173,6 @@ service cloud.firestore {
         match /words/{wordId} {
           allow read: if true;
 
-          // The same folding as normalizeWord() in src/lib/wordcloud.ts,
-          // so the text a projector shows is always the word its id counts.
-          // Rules have no NFD: accented letters are listed one by one, and
-          // are replaced before lower() so no step depends on how it treats
-          // them. tests/rules/wordcloud-words.test.ts checks the parity.
           function foldWord(text) {
             return text
               .replace('[\\x{0300}-\\x{036F}]', '')
@@ -339,7 +207,6 @@ service cloud.firestore {
               && foldWord(text) == wordId;
           }
 
-          // Authenticated participants of a live wordcloud instance.
           function canSubmitWord() {
             return request.auth != null
               && get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)).data.state == 'live'
@@ -347,7 +214,6 @@ service cloud.firestore {
               && exists(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/participants/$(request.auth.uid));
           }
 
-          // A client may only say when it submitted, never invent a time.
           function timestampsAreServerTime(written) {
             return (!written.hasAny(['lastSubmittedAt'])
                     || request.resource.data.lastSubmittedAt == request.time)
@@ -355,9 +221,6 @@ service cloud.firestore {
                   || request.resource.data.firstSubmittedAt == request.time);
           }
 
-          // Doc id equals the normalized text, so duplicates collapse into a
-          // single counter. `hidden` and the other moderation fields are
-          // written only by the API (Admin SDK), so neither rule lists them.
           allow create: if canSubmitWord()
             && request.resource.data.keys().hasOnly(
                  ['text', 'normalized', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
@@ -368,8 +231,6 @@ service cloud.firestore {
             && request.resource.data.count == 1
             && timestampsAreServerTime(request.resource.data.keys().toSet());
 
-          // A repeat adds exactly one. The client also resends its own
-          // spelling of the word and both timestamps.
           allow update: if canSubmitWord()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
                  ['text', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
@@ -387,80 +248,27 @@ service cloud.firestore {
         }
       }
 
-      // Attendee roster imported from the Bevy registrations CSV, used by
-      // the on-site check-in panel. Contains names and emails, so unlike
-      // the parent event doc it is NOT publicly readable. Note that the
-      // `allow read: if true` above does not cascade here — rules only
-      // inherit through recursive wildcards — but we state the restriction
-      // explicitly so a later refactor cannot widen it by accident.
       match /roster/{attendeeId} {
-        // Scoped to THIS event: a volunteer assigned to one event no longer
-        // reads the attendee PII of every other event, which is what the
-        // old blanket isOrganizer() check allowed.
         allow read: if canOnEvent('roster:read', eventSlug);
 
-        // Import and removal run through Cloud Functions with the Admin
-        // SDK, which bypasses these rules.
         allow create, delete: if false;
 
-        // Volunteers toggle check-in straight from the client rather than
-        // via an HTTPS call, because only a direct Firestore write can be
-        // queued in the local cache and replayed when venue wifi drops.
-        // hasOnly() pins them to the check-in fields, so a volunteer
-        // cannot rewrite an attendee's email, name or bevyCheckinAt.
         allow update: if canOnEvent('checkin:operate', eventSlug)
-                      // Only the check-in itself. `note` and the dni*
-                      // verification fields used to be allowed here too,
-                      // but nothing in the app writes them (the DNI lands on
-                      // the row server-side, from reconciliation), so a
-                      // client could only have used them to fabricate a
-                      // verification that never happened.
                       && request.resource.data.diff(resource.data).affectedKeys()
                          .hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy',
                                    'checkedInByName',
                                    'lastActionBy', 'lastActionByName',
                                    'lastActionAt'])
                       && request.resource.data.checkedIn is bool
-                      // Marking someone present must be attributable; only
-                      // un-checking may leave checkedInBy unset.
                       && (request.resource.data.checkedIn == false
                           || request.resource.data.checkedInBy == request.auth.uid)
-                      // When the person was marked is the server's clock, not
-                      // the client's: marking pins checkedInAt to this write,
-                      // and unmarking clears it together with checkedInBy,
-                      // so a row can neither be backdated nor left half-marked.
-                      // Writes queued offline still pass: the client sends
-                      // serverTimestamp(), resolved when the write lands.
                       && ((request.resource.data.checkedIn == true
                            && request.resource.data.get('checkedInAt', null) == request.time)
                           || (request.resource.data.checkedIn == false
                               && request.resource.data.get('checkedInAt', null) == null
                               && request.resource.data.get('checkedInBy', null) == null))
-                      // Quién tocó la fila, en LAS DOS direcciones.
-                      //
-                      // `checkedInBy` no sirve para esto: al desmarcar se pone
-                      // a null, así que marcar y desmarcar borraba la única
-                      // constancia de quién lo hizo. Y como el trigger que
-                      // audita esto es de Firestore, no lleva contexto de
-                      // autenticación: si el actor no viaja en el documento,
-                      // no hay forma de saberlo después.
-                      //
-                      // Exigir la igualdad con el uid obliga además a que el
-                      // campo esté presente: si falta, es null y no coincide.
                       && request.resource.data.lastActionBy == request.auth.uid
-                      // Fijada al reloj del servidor, igual que `bingoWonAt`
-                      // más arriba y por los dos mismos motivos: nadie puede
-                      // fechar su acción cuando le convenga, y el campo queda
-                      // acotado sin necesidad de comprobar tipo ni tamaño.
-                      // Sin esto era el ÚNICO campo de la lista blanca sin
-                      // cota — justo lo que advierte el comentario de
-                      // `checkedInByName`, que existe para que un voluntario
-                      // no pueda escribir varios megabytes en una fila.
                       && request.resource.data.lastActionAt == request.time
-                      // The remaining allowlisted keys need bounds too. The
-                      // client is untrusted even when the caller holds the
-                      // organizer role, and without these a volunteer could
-                      // write a multi-megabyte checkedInByName.
                       && (!('checkedInByName' in request.resource.data)
                           || request.resource.data.checkedInByName == null
                           || (request.resource.data.checkedInByName is string
@@ -471,44 +279,17 @@ service cloud.firestore {
                               && request.resource.data.lastActionByName.size() <= 120));
       }
 
-      // Import metadata (last import id, roster count, last Bevy sync).
-      // Written only by Cloud Functions.
       match /checkinMeta/{docId} {
         allow read: if canOnEvent('roster:read', eventSlug);
         allow write: if false;
       }
 
-      // Self-declared pre-registration records from the public credential
-      // page. Holds DNI, email and Storage object paths, so like roster it
-      // is organizer-only — and for the same reason the roster block spells
-      // out: the `allow read: if true` on the parent event document does
-      // NOT cascade into subcollections.
       match /credentials/{credentialId} {
-        // `isOrganizer()` ya no existe: el modelo de permisos la sustituyó
-        // por `canOnEvent`. La conversión es la que pide el comentario de
-        // arriba — "like roster" —, y trae lo mismo que el roster ganó:
-        // esto queda acotado a ESTE evento, así que quien opera uno no lee
-        // los DNI y las fotos de los demás.
-        //
-        // Su propio permiso, no `roster:read`: quien solo marca asistencia
-        // necesita el roster pero no las credenciales (DNI completo, encuesta,
-        // fotos).
         allow read: if canOnEvent('credentials:read', eventSlug);
 
-        // Unlike roster, EVERY mutation goes through a Cloud Function.
-        // Roster check-in writes go direct so they can queue in the local
-        // cache and replay when venue wifi drops; that justification does
-        // not transfer here. The Bevy load queue is desk work on a decent
-        // connection, and photo take-down has to delete a Storage object in
-        // the same operation as the status flip — only the Admin SDK can do
-        // both, and a client that could do one without the other would
-        // leave an orphaned image behind.
         allow write: if false;
       }
 
-      // Per-event credential counter (nextSequence). The sequence has to be
-      // gapless for the "first N attendees" draw, so it is assigned inside
-      // a server-side transaction and never touched by a client.
       match /credentialMeta/{docId} {
         allow read: if canOnEvent('credentials:read', eventSlug);
         allow write: if false;
@@ -532,31 +313,19 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
-      // Certificate data for the event (name, date, times, hours). Read and
-      // written only through the API, which requires certificates:send.
       match /certificateMeta/{docId} {
         allow read, write: if false;
       }
     }
 
-    // Which service sends credential email. Read and written only through
-    // the API, which gates it on the admin-only `email:transport`
-    // permission — a client that could flip this would redirect every
-    // credential email through a provider of its choosing.
     match /settings/{docId} {
       allow read, write: if false;
     }
 
-    // Daily cap on credential emails, maintained by the scheduled drain.
-    // Nothing outside Cloud Functions has any business reading or writing
-    // it, so it stays fully closed.
     match /credential_email_budget/{day} {
       allow read, write: if false;
     }
 
-    // Certificates per person (queue state, names, emails). Server-only:
-    // the panel reads and changes them through the API, which re-checks
-    // the attendee's check-in before anything is queued.
     match /certificates/{certificateId} {
       allow read, write: if false;
     }

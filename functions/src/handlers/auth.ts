@@ -10,23 +10,24 @@ export async function register(req: Request, res: Response) {
     const db = admin.firestore();
     const userRef = db.collection("users").doc(user.uid);
     const userDoc = await userRef.get();
-
-    if (userDoc.exists) {
-      await userRef.update({
-        lastLoginAt: FieldValue.serverTimestamp(),
-      });
-      res.json({ success: true, data: userDoc.data() });
-      return;
-    }
-
-    // `member` no da ningún permiso de panel: es solo "alguien que inició
-    // sesión". Subir de ahí exige una solicitud aprobada o una invitación,
-    // nunca el simple hecho de haber entrado con Google.
-    const newUser = {
+    const identity = {
       uid: user.uid,
       email: user.email || "",
       displayName: user.displayName || "",
       photoURL: user.photoURL || "",
+    };
+
+    if (userDoc.exists) {
+      await userRef.update({
+        ...identity,
+        lastLoginAt: FieldValue.serverTimestamp(),
+      });
+      res.json({ success: true, data: { ...userDoc.data(), ...identity } });
+      return;
+    }
+
+    const newUser = {
+      ...identity,
       role: "member",
       status: "active",
       grants: [],
@@ -35,10 +36,6 @@ export async function register(req: Request, res: Response) {
       lastLoginAt: FieldValue.serverTimestamp(),
     };
 
-    // Solo la creación deja constancia. La rama de arriba actualiza
-    // `lastLoginAt` en CADA inicio de sesión: auditar eso daría una fila por
-    // login y ahogaría el registro en ruido sin aportar nada — el alta de una
-    // cuenta ocurre una vez, y es lo que interesa poder fechar.
     const batch = db.batch();
     batch.set(userRef, newUser);
     await commitWithAuditLog(

@@ -14,7 +14,6 @@ import { cleanup, clearAll, getTestEnv } from "./setup";
 const SLUG = "devfest-ica-2026";
 const ATTENDEE = `events/${SLUG}/roster/t_GOOGA263171317`;
 
-/** Seeds a users/{uid} doc with the given role, bypassing rules. */
 async function seedRole(
   uid: string,
   role: string,
@@ -26,20 +25,10 @@ async function seedRole(
   });
 }
 
-/**
- * Payload de una escritura de check-in, con la atribución ya puesta.
- *
- * Las reglas exigen `lastActionBy == request.auth.uid` en TODA escritura del
- * roster. Va en un helper y no a mano en cada caso para que los tests que
- * comprueban otra cosa —los límites de longitud, los campos inmutables— no
- * puedan pasar por accidente al faltarles la atribución, en vez de fallar por
- * el motivo que dicen estar comprobando.
- */
 function checkin(uid: string, fields: Record<string, unknown>) {
   return { lastActionBy: uid, lastActionAt: serverTimestamp(), ...fields };
 }
 
-/** Seeds a roster doc the way the import Cloud Function would. */
 async function seedAttendee(over: Record<string, unknown> = {}) {
   const env = await getTestEnv();
   await env.withSecurityRulesDisabled(async (ctx) => {
@@ -94,22 +83,13 @@ describe("checkin roster rules", () => {
       await assertFails(getDoc(doc(ghost, ATTENDEE)));
     });
 
-    // The full chain an outsider would actually attempt. The public event
-    // pages mint anonymous Firebase tokens (signInAnonymouslyIfNeeded), so
-    // request.auth != null is free to anyone who loads the site. The
-    // pre-existing users/ rule then lets them self-register — capped at
-    // role "member". This asserts the two halves compose safely: a real
-    // token plus a real users/ doc still must not reach attendee PII.
-    it("denies an anonymous user who self-registers as member", async () => {
+    it("denies an anonymous user registered as member", async () => {
       const env = await getTestEnv();
       await seedAttendee();
       const anonUid = "anon-visitor";
       const anon = env.authenticatedContext(anonUid).firestore();
 
-      // Goes through the real rule, not withSecurityRulesDisabled — if
-      // this ever starts failing, self-registration changed and the
-      // premise of the test needs revisiting.
-      await assertSucceeds(
+      await assertFails(
         setDoc(doc(anon, `users/${anonUid}`), {
           uid: anonUid,
           email: "",
@@ -119,6 +99,7 @@ describe("checkin roster rules", () => {
         })
       );
 
+      await seedRole(anonUid, "member");
       await assertFails(getDoc(doc(anon, ATTENDEE)));
     });
 
@@ -127,7 +108,6 @@ describe("checkin roster rules", () => {
       await seedAttendee();
       await seedRole("climber", "member");
       const climber = env.authenticatedContext("climber").firestore();
-      // users/ denies update outright, so the role cannot be raised.
       await assertFails(
         updateDoc(doc(climber, "users/climber"), { role: "organizer" })
       );
@@ -151,11 +131,6 @@ describe("checkin roster rules", () => {
     });
   });
 
-  // `users/{uid}.revocations` subtracts from whatever the role grants, and the
-  // API applies it on every request. The rules did not look at it at all, so
-  // revoking roster:read from an organizer took away the half of the panel
-  // that goes through the API and left the direct Firestore subscription —
-  // the one that actually shows attendee names and emails — wide open.
   describe("revocations", () => {
     it("denies reading the roster when roster:read was revoked", async () => {
       const env = await getTestEnv();
@@ -188,9 +163,6 @@ describe("checkin roster rules", () => {
       );
     });
 
-    // Revoking the write must not take the read with it: the two are separate
-    // permissions, and someone who may still see the door list but no longer
-    // operate it is a real arrangement.
     it("still allows reading when only checkin:operate was revoked", async () => {
       const env = await getTestEnv();
       await seedAttendee();
@@ -224,10 +196,6 @@ describe("checkin roster rules", () => {
   });
 
   describe("first check-in on a freshly imported document", () => {
-    /**
-     * Seeds a document exactly as importRoster leaves it: roster fields
-     * only, with NO checkedIn/checkedInAt/checkedInBy keys at all.
-     */
     async function seedImportedOnly() {
       const env = await getTestEnv();
       await env.withSecurityRulesDisabled(async (ctx) => {
@@ -243,11 +211,6 @@ describe("checkin roster rules", () => {
       });
     }
 
-    // The import deliberately writes no check-in fields, so the very first
-    // check-in ADDS those keys rather than changing them. Every other test
-    // seeds them up front, which would keep passing even if a future rules
-    // edit started requiring them to pre-exist — and that would break every
-    // first check-in in production while the suite stayed green.
     it("allows an organizer to add the check-in keys", async () => {
       const env = await getTestEnv();
       await seedImportedOnly();
@@ -355,8 +318,6 @@ describe("checkin roster rules", () => {
   });
 
   describe("check-in writes", () => {
-    // When someone was marked is the server's clock: the row can be neither
-    // backdated nor left half-marked.
     it("rejects a backdated check-in", async () => {
       const env = await getTestEnv();
       await seedAttendee();
@@ -426,8 +387,6 @@ describe("checkin roster rules", () => {
       );
     });
 
-    // Nothing in the app writes these; a client could only have used them to
-    // fake a DNI verification or stash data on the row.
     it("rejects writing a note or the DNI verification fields", async () => {
       const env = await getTestEnv();
       await seedAttendee();
@@ -472,11 +431,6 @@ describe("checkin roster rules", () => {
       );
     });
 
-    // Desmarcar sigue poniendo `checkedInBy` a null —es lo correcto, ya no hay
-    // check-in que atribuir—, pero la ACCIÓN sí queda atribuida en
-    // `lastActionBy`. Antes marcar y desmarcar no dejaba constancia de nadie en
-    // ninguna parte, y el trigger de auditoría no tiene contexto de auth del
-    // que sacarlo.
     it("allows un-checking, attributed to whoever did it", async () => {
       const env = await getTestEnv();
       await seedAttendee({ checkedIn: true, checkedInBy: "org-1" });
@@ -508,10 +462,6 @@ describe("checkin roster rules", () => {
       );
     });
 
-    // Mismo motivo por el que `bingoWonAt` va fijado a `request.time`: si el
-    // cliente pudiera elegir la fecha, la auditoría contaría el orden de los
-    // hechos como a esa persona le conviniera. Y sin la fijación este campo era
-    // el único de la lista blanca sin cota de tipo ni de tamaño.
     it("denies a backdated lastActionAt", async () => {
       const env = await getTestEnv();
       await seedAttendee();
