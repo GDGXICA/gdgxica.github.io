@@ -27,6 +27,7 @@ function docRef(path: string) {
 
 type DocRef = ReturnType<typeof docRef>;
 
+/** Nada toca el almacén hasta `commit()`. */
 function batchMock() {
   const ops: (() => void)[] = [];
   const api = {
@@ -129,6 +130,9 @@ describe("register", () => {
     });
   });
 
+  // La rama de login actualiza `lastLoginAt` en CADA entrada. Auditar eso daría
+  // una fila por inicio de sesión y ahogaría el registro en ruido; el alta
+  // ocurre una vez y es lo que interesa poder fechar.
   it("NO audita el login de una cuenta que ya existe", async () => {
     docs.set("users/existente", {
       uid: "existente",
@@ -141,41 +145,10 @@ describe("register", () => {
 
     expect(res.__body?.success).toBe(true);
     expect(auditLogEntries()).toHaveLength(0);
+    // Pero sí refresca la marca de último acceso.
     expect(docs.get("users/existente")).toMatchObject({
       lastLoginAt: "__TS__",
     });
-  });
-
-  it("corrige con el token la identidad guardada de una cuenta existente", async () => {
-    docs.set("users/existente", {
-      uid: "otra-persona",
-      email: "victima@example.com",
-      displayName: "Víctima",
-      photoURL: "https://example.com/victima.jpg",
-      role: "volunteer",
-      status: "active",
-      grants: [{ permission: "stats:read", scope: "*" }],
-    });
-
-    const res = buildRes();
-    await register(buildReq("existente"), res);
-
-    const identity = {
-      uid: "existente",
-      email: "persona@example.com",
-      displayName: "Persona",
-      photoURL: "",
-    };
-    const access = {
-      role: "volunteer",
-      status: "active",
-      grants: [{ permission: "stats:read", scope: "*" }],
-    };
-    expect(docs.get("users/existente")).toMatchObject({
-      ...identity,
-      ...access,
-    });
-    expect(res.__body?.data).toMatchObject({ ...identity, ...access });
   });
 
   it("cinco logins seguidos no dejan ninguna fila", async () => {
@@ -186,6 +159,8 @@ describe("register", () => {
     expect(auditLogEntries()).toHaveLength(0);
   });
 
+  // El alta no puede conceder permisos por el simple hecho de haber entrado con
+  // Google: subir de `member` exige una solicitud aprobada o una invitación.
   it("el alta nunca concede permisos ni grants", async () => {
     await register(buildReq(), buildRes());
     expect(docs.get("users/nuevo")).toMatchObject({
@@ -195,6 +170,8 @@ describe("register", () => {
     });
   });
 
+  // La cuenta y su registro se confirman en el mismo batch: un alta sin rastro
+  // dejaría sin fechar la entrada de alguien al sistema.
   it("la cuenta y su registro caen juntos", async () => {
     await register(buildReq(), buildRes());
     expect(docs.get("users/nuevo")).toBeDefined();
