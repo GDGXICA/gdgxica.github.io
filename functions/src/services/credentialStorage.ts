@@ -2,18 +2,6 @@ import * as admin from "firebase-admin";
 import { logger } from "firebase-functions";
 import { decodeImageDataUrl } from "./imageStorage";
 
-// Cloud Storage for the credential photo and the composed card.
-//
-// Written exclusively through the Admin SDK, which bypasses storage.rules.
-// No anonymous principal ever holds a write grant on the bucket: the images
-// arrive as base64 in the request body and this module is the only thing
-// that puts bytes in the bucket.
-//
-// Nothing here DECODES an image. Buffers go straight from the request to
-// the bucket and to nodemailer, which is what keeps the entire
-// image-parser CVE class out of scope — we never hand user bytes to a
-// decoder running with our privileges.
-
 export interface CredentialImagePaths {
   photoPath: string | null;
   credentialImagePath: string | null;
@@ -30,15 +18,6 @@ export function credentialObjectPath(
   return `credentials/${slug}/${credentialId}/credential.jpg`;
 }
 
-/**
- * Decodes a `data:image/jpeg;base64,...` URL, rejecting anything whose
- * bytes are not actually a JPEG.
- *
- * The schema already pins the MIME prefix, but the prefix is attacker-
- * controlled text; the magic bytes are the payload itself. Returns null
- * rather than throwing so a bad image degrades the record instead of
- * failing the whole registration.
- */
 export function decodeJpegDataUrl(
   dataUrl: string | null,
   maxBytes: number
@@ -47,15 +26,6 @@ export function decodeJpegDataUrl(
   return decodeImageDataUrl(dataUrl, maxBytes, ["jpg"])?.buffer ?? null;
 }
 
-/**
- * Uploads whichever images were supplied.
- *
- * Called AFTER the credential transaction commits, deliberately: Cloud
- * Storage is not transactional, and a failed image upload must not lose a
- * registration. On failure the record simply keeps a null path — still
- * complete for loading into Bevy, which is the part that actually matters
- * to the attendee.
- */
 export async function saveCredentialImages(
   slug: string,
   credentialId: string,
@@ -92,8 +62,6 @@ export async function saveCredentialImages(
       try {
         await bucket.file(upload.path).save(upload.body, {
           contentType: "image/jpeg",
-          // Private and uncached: these are personal images read only by
-          // organizers through a short-lived download URL.
           metadata: { cacheControl: "private, max-age=0" },
         });
         if (upload.key === "photo") result.photoPath = upload.path;
@@ -112,13 +80,6 @@ export async function saveCredentialImages(
   return result;
 }
 
-/**
- * Deletes both objects for a credential.
- *
- * Used by photo take-down. `ignoreNotFound` so a partially-uploaded record
- * can still be moderated — otherwise a missing object would block the
- * status flip and leave the panel unable to action the row.
- */
 export async function deleteCredentialImages(
   slug: string,
   credentialId: string
@@ -138,7 +99,51 @@ export async function deleteCredentialImages(
   );
 }
 
-/** Reads an object back, for attaching the card to an email. */
+export interface StoredCredentialImages {
+  credentialId: string;
+  paths: string[];
+}
+
+const CREDENTIAL_IMAGE_PATH =
+  /^credentials\/([^/]+)\/([^/]+)\/(?:photo|credential)\.jpg$/;
+
+export async function listCredentialImages(): Promise<
+  Map<string, StoredCredentialImages[]>
+> {
+  const [files] = await admin
+    .storage()
+    .bucket()
+    .getFiles({ prefix: "credentials/" });
+  const bySlug = new Map<string, Map<string, string[]>>();
+  for (const { name } of files) {
+    const match = CREDENTIAL_IMAGE_PATH.exec(name);
+    if (!match) continue;
+    const [, slug, credentialId] = match;
+    const credentials = bySlug.get(slug) ?? new Map<string, string[]>();
+    credentials.set(credentialId, [
+      ...(credentials.get(credentialId) ?? []),
+      name,
+    ]);
+    bySlug.set(slug, credentials);
+  }
+  return new Map(
+    [...bySlug].map(([slug, credentials]) => [
+      slug,
+      [...credentials].map(([credentialId, paths]) => ({
+        credentialId,
+        paths,
+      })),
+    ])
+  );
+}
+
+export async function deleteStoredImages(paths: string[]): Promise<void> {
+  const bucket = admin.storage().bucket();
+  await Promise.all(
+    paths.map((path) => bucket.file(path).delete({ ignoreNotFound: true }))
+  );
+}
+
 export async function readCredentialImage(
   path: string
 ): Promise<Buffer | null> {

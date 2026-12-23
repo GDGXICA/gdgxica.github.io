@@ -9,11 +9,6 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-// A shared call log so the ORDER of signInAnonymouslyIfNeeded vs
-// api.createCredential can be asserted. Missing that ordering is the most
-// likely integration bug in this feature: request() in src/lib/api.ts
-// hard-returns "Not authenticated" with no token, so the form would fail
-// silently with an English string in a Spanish UI.
 const calls: string[] = [];
 
 const mocks = vi.hoisted(() => ({
@@ -47,7 +42,6 @@ const EVENT = JSON.stringify({
   qrDataUrl: null,
 });
 
-/** Fills step 1 and advances to the registration step. */
 async function reachStepTwo(user: ReturnType<typeof userEvent.setup>) {
   await user.type(screen.getByLabelText("Nombre"), "Alvaro");
   await user.type(screen.getByLabelText("Apellido"), "Pena");
@@ -107,8 +101,6 @@ afterEach(() => cleanup());
 describe("CredentialPage — step 1", () => {
   it("asks for nothing sensitive before the credential exists", () => {
     render(<CredentialPage event={EVENT} />);
-    // The ordering is the conversion decision: the attendee gets their
-    // shareable image before being asked for a DNI.
     expect(screen.queryByLabelText("DNI")).toBeNull();
     expect(screen.getByText("Hazla tuya")).toBeInTheDocument();
   });
@@ -172,8 +164,6 @@ describe("CredentialPage — submission", () => {
   });
 
   it("names the specific consent that is missing", async () => {
-    // A z.literal(true) rejection the attendee cannot trace back to a
-    // checkbox is a dead end, and this is where people abandon.
     const user = userEvent.setup();
     render(<CredentialPage event={EVENT} />);
     await reachStepTwo(user);
@@ -200,7 +190,7 @@ describe("CredentialPage — submission", () => {
     await waitFor(() => expect(mocks.createCredential).toHaveBeenCalled());
     const [slug, payload] = mocks.createCredential.mock.calls[0];
     expect(slug).toBe("devfest-2026");
-    expect(payload.consentPolicyVersion).toBe("2026-12-01");
+    expect(payload.consentPolicyVersion).toBe("2026-12-23");
     expect(payload.consentGdgTerms).toBe(true);
     expect(payload.dni).toBe("12345678");
   });
@@ -224,11 +214,6 @@ describe("CredentialPage — submission", () => {
     ).toBeInTheDocument();
   });
 
-  // Regression. signInAnonymouslyIfNeeded was awaited unguarded, so a throw
-  // skipped setSubmitting(false) entirely: the button sat on "Guardando…"
-  // forever with no message and an unhandled rejection in the console. An
-  // ad blocker or a corporate proxy on identitytoolkit is enough to hit it,
-  // and it fails at the exact moment someone is registering.
   it("recovers the button and explains itself when sign-in throws", async () => {
     mocks.signInAnonymouslyIfNeeded.mockRejectedValue(
       new Error("identitytoolkit blocked")
@@ -245,12 +230,9 @@ describe("CredentialPage — submission", () => {
     expect(
       await screen.findByText(/no pudimos verificar tu sesión/i)
     ).toBeInTheDocument();
-    // Usable again rather than stuck on "Guardando…", so the attendee can
-    // retry once the network recovers.
     expect(
       screen.getByRole("button", { name: /crear mi credencial/i })
     ).toBeEnabled();
-    // The registration never left the browser, so nothing was half-created.
     expect(mocks.createCredential).not.toHaveBeenCalled();
   });
 
@@ -304,8 +286,6 @@ describe("CredentialPage — accesibilidad de los errores", () => {
       screen.getByRole("button", { name: /crear mi credencial/i })
     );
 
-    // El botón conserva el foco, así que sin role="alert" el lector de
-    // pantalla no ve ningún cambio y la persona se queda esperando.
     expect(await screen.findByRole("alert")).toHaveTextContent(
       /demasiados intentos desde esta red/i
     );
@@ -317,8 +297,6 @@ describe("CredentialPage — accesibilidad de los errores", () => {
     const github = screen.getByLabelText("Usuario de GitHub (opcional)");
     await user.type(github, "-no-vale-");
 
-    // Dentro de un <label>, un <span> final nunca se anuncia: hace falta
-    // aria-describedby para que el motivo del rechazo exista sin ver el rojo.
     await waitFor(() => expect(github).toHaveAttribute("aria-invalid", "true"));
     const describedBy = github.getAttribute("aria-describedby");
     expect(describedBy).toBeTruthy();
@@ -392,9 +370,6 @@ describe("CredentialPage — success", () => {
 
 describe("CredentialPage — adjuntar la tarjeta", () => {
   it("no manda la imagen en la llamada de creacion", async () => {
-    // La letra de grupo la asigna el servidor, asi que una tarjeta
-    // compuesta antes de la respuesta llevaria el placeholder. Enviarla
-    // aqui es justamente el bug que el E2E encontro.
     const user = userEvent.setup();
     render(<CredentialPage event={EVENT} />);
     await reachStepTwo(user);
@@ -420,8 +395,6 @@ describe("CredentialPage — adjuntar la tarjeta", () => {
     );
 
     await screen.findByText("Registro oficial en proceso");
-    // En jsdom no hay canvas, asi que el adjunto puede no dispararse; lo
-    // que si debe cumplirse es el orden cuando ocurre.
     const attachAt = calls.indexOf("attachCredentialImage");
     if (attachAt !== -1) {
       expect(attachAt).toBeGreaterThan(calls.indexOf("createCredential"));
@@ -431,9 +404,6 @@ describe("CredentialPage — adjuntar la tarjeta", () => {
 
 describe("CredentialPage — nombre accesible del preview", () => {
   it("no anuncia el texto de relleno como si fuera un nombre", async () => {
-    // input.firstName lleva "Tu nombre" como placeholder visual antes de
-    // que se escriba nada; leerlo como el nombre del asistente seria
-    // incorrecto para un lector de pantalla.
     render(<CredentialPage event={EVENT} />);
     expect(
       screen.getByRole("img", { name: "Vista previa de tu credencial" })

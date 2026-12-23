@@ -13,7 +13,6 @@ import { useMyMuralPhotos } from "./useMyMuralPhotos";
 interface Props {
   slug: string;
   headline: string;
-  /** When the event ends, ISO 8601. Uploads close from then on. */
   endsAt?: string | null;
 }
 
@@ -238,6 +237,19 @@ export function MuralUploadRoot({ slug, headline, endsAt }: Props) {
           , así que puede tardar un momento. Si te arrepientes, desde aquí mismo
           puedes pedir que la quitemos.
         </p>
+        <p className="mt-3 max-w-[46ch] text-sm text-(--muted) sm:text-base">
+          Las fotos aprobadas también quedan públicas en la galería y las
+          conservamos como memoria del evento, sin fecha de borrado. Puedes
+          pedir que borremos la tuya cuando quieras.{" "}
+          <a
+            href="/privacy-policy#fotos-del-mural"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="n-link text-(--ink)"
+          >
+            Cómo tratamos las fotos
+          </a>
+        </p>
       </div>
 
       <div>
@@ -342,7 +354,6 @@ export function MuralUploadRoot({ slug, headline, endsAt }: Props) {
               </p>
             )}
 
-            {/* Live Upload Progress + Preview */}
             {progress && (
               <div className="mt-5 flex items-center gap-3.5 rounded-xl border border-(--ochre)/40 bg-(--surface-2) p-3">
                 {progress.previewUrl ? (

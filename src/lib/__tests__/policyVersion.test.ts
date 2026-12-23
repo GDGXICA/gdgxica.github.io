@@ -6,15 +6,13 @@ import {
 import { KNOWN_POLICY_VERSIONS } from "../../../functions/src/schemas/credentials";
 
 describe("versión de la política de privacidad", () => {
-  // The credential form sends this version, and the API rejects any it does
-  // not list: a bump on one side only would break every registration.
   it("la API acepta la versión que muestra el sitio", () => {
     expect(KNOWN_POLICY_VERSIONS).toContain(PRIVACY_POLICY_VERSION);
   });
 
-  // Consents already stored name this one; its text must stay recognised.
-  it("la API sigue aceptando la versión anterior", () => {
+  it("la API sigue aceptando las versiones anteriores", () => {
     expect(KNOWN_POLICY_VERSIONS).toContain("2026-08-01");
+    expect(KNOWN_POLICY_VERSIONS).toContain("2026-12-01");
   });
 
   it("la fecha visible corresponde a la versión", () => {

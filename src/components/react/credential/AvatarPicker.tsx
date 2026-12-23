@@ -11,7 +11,6 @@ interface Props {
   onPickPhoto: (dataUrl: string | null) => void;
 }
 
-/** Rejected before reading, so a 12 MP photo never hits the main thread. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const PHOTO_SIZE = 512;
 
@@ -36,15 +35,9 @@ export function AvatarPicker({
 
     setBusy(true);
     try {
-      // FileReader.readAsDataURL, NEVER URL.createObjectURL: `blob:` is
-      // absent from the site's `img-src 'self' data: https:` CSP directive
-      // (see firebase.json), so an object URL would be blocked — and only
-      // in production, because the dev server sends no CSP header.
       const dataUrl = await readAsDataUrl(file);
       const image = await decode(dataUrl);
 
-      // Re-encoding through the canvas is what strips EXIF, GPS included,
-      // so location data never leaves the device.
       const downscaled = downscalePhoto(
         image,
         image.naturalWidth,
@@ -71,8 +64,6 @@ export function AvatarPicker({
         Elige tu avatar
       </legend>
 
-      {/* Mascots first and selected by default. Photo is the deliberate
-          opt-in, which keeps the moderation queue small. */}
       <ul className="grid grid-cols-4 gap-3 sm:grid-cols-8 sm:gap-2.5">
         {MASCOTS.map((m) => {
           const selected = avatarKind === "mascot" && mascotId === m.id;
@@ -89,9 +80,6 @@ export function AvatarPicker({
                     : "border-transparent hover:border-(--line-strong)"
                 }`}
               >
-                {/* object-cover so a future asset that is not perfectly
-                    square gets centre-cropped here, matching what the
-                    canvas does, instead of being stretched. */}
                 <img
                   src={m.src}
                   alt=""
@@ -106,9 +94,6 @@ export function AvatarPicker({
         })}
       </ul>
 
-      {/* Attribution sits next to the use, not three clicks away. Several of
-          these licences require the credit to be given wherever the art is
-          used, so this link is an obligation rather than a courtesy. */}
       <p className="text-sm leading-6 text-(--muted)">
         Mascotas de Go, Rust, Linux y Android usadas con licencia abierta.{" "}
         <a href="/creditos" className="n-link text-(--ink)">
@@ -172,8 +157,9 @@ export function AvatarPicker({
       </div>
 
       <p className="text-sm leading-6 text-(--muted)">
-        Si subes una foto, la revisamos antes de conservarla. Se ajusta a
-        512&nbsp;px en tu dispositivo, así que su ubicación GPS nunca se envía.
+        Si subes una foto, solo la ve el equipo organizador y la borramos a más
+        tardar 90&nbsp;días después del evento. Se ajusta a 512&nbsp;px en tu
+        dispositivo, así que su ubicación GPS nunca se envía.
       </p>
 
       {error && <p className="text-sm font-medium text-red-300">{error}</p>}

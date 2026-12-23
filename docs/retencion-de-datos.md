@@ -1,4 +1,4 @@
-# Runbook: retención de datos de credenciales
+# Runbook: retención de datos de credenciales y fotos
 
 La [política de privacidad](../src/pages/privacy-policy/index.astro) promete
 dos plazos concretos:
@@ -7,25 +7,23 @@ dos plazos concretos:
 - **Fotografías**: hasta **90 días** después del evento, o antes si la persona
   lo solicita.
 
-**Nada los ejecuta automáticamente.** Este documento es lo que los hace
-cumplibles. Si nadie lo corre, la política dice algo que no ocurre — que es
-peor que no haberlo prometido.
+Las **fotos del mural** son otra cosa: las publicadas se conservan como memoria
+del evento, sin plazo. Solo se borran las rechazadas, las retiradas y las que
+alguien pida borrar.
 
-> Se decidió borrado manual documentado en vez de una función programada.
-> Automatizarlo es una tarea pequeña (`onSchedule` diario recorriendo
-> `collectionGroup("credentials")`) y sigue siendo la opción recomendable si
-> el runbook se olvida una vez.
+Las imágenes de credenciales se borran solas. Los datos de inscripción **no**:
+dependen de que alguien siga este documento.
 
 ## Cuándo
 
 | Momento                    | Acción                                        |
 | -------------------------- | --------------------------------------------- |
-| Evento + 90 días           | Borrar fotografías y tarjetas compuestas      |
+| Evento + 90 días           | Automático: fotografías y tarjetas compuestas |
 | Evento + 12 meses          | Borrar los documentos de credencial completos |
 | Cuando alguien lo solicite | Borrado individual, sin esperar plazo         |
 
-Agenda ambos recordatorios en el calendario del equipo el mismo día que se
-cierra el evento. Es la única parte del procedimiento que depende de la
+Agenda el recordatorio de los 12 meses en el calendario del equipo el mismo día
+que se cierra el evento. Es la única parte del procedimiento que depende de la
 memoria de alguien.
 
 ## Requisitos
@@ -35,16 +33,37 @@ memoria de alguien.
 
 Trabaja siempre con el slug del evento a mano (`devfest-2026`, etc.).
 
-## 1. Fotografías y tarjetas, a los 90 días
+## 1. Fotografías y tarjetas, a los 90 días (automático)
 
-Las imágenes viven en Cloud Storage bajo un prefijo por evento:
+`functions/src/triggers/purgeCredentialImages.ts` corre todos los días a las
+04:30 de Lima. Recorre las imágenes guardadas en Cloud Storage:
 
 ```
 credentials/{slug}/{credentialId}/photo.jpg
 credentials/{slug}/{credentialId}/credential.jpg
 ```
 
-Primero **lista** lo que se va a borrar y revísalo:
+Cuando pasan 89 días desde el fin del evento, borra ambas y limpia sus
+referencias en `events/<slug>/credentials`. Borra el día 89 para no pasar nunca
+de los 90 prometidos. No toca los datos de inscripción ni el mural.
+
+**El borrado es definitivo.** Si hay que conservar alguna imagen con permiso de
+la persona, cópiala antes.
+
+### Cómo comprobarlo
+
+En `/admin/audit` queda una fila `credential.images_purge` por evento, con
+cuántas credenciales e imágenes se borraron. Si algo falla, la fila es de
+severidad `warning` y llega en el correo de alertas:
+
+| `details`                     | Qué pasó y qué hacer                                                     |
+| ----------------------------- | ------------------------------------------------------------------------ |
+| `failed` mayor que 0          | Algunas imágenes no se pudieron borrar. Se reintenta al día siguiente    |
+| `skipped: event_unavailable`  | No se pudo leer el evento en GitHub. Se reintenta al día siguiente       |
+| `skipped: event_not_found`    | El evento ya no está publicado, así que no hay fecha. Borra a mano       |
+| `skipped: event_without_date` | La fecha del evento no se entiende. Corrígela en el panel o borra a mano |
+
+Para ver qué queda guardado de un evento:
 
 ```bash
 gcloud storage ls --recursive \
@@ -52,7 +71,7 @@ gcloud storage ls --recursive \
   --project=appgdgica
 ```
 
-Cuando el listado sea el esperado:
+Para borrarlo a mano, cuando el listado sea el esperado:
 
 ```bash
 gcloud storage rm --recursive \
@@ -60,18 +79,8 @@ gcloud storage rm --recursive \
   --project=appgdgica
 ```
 
-Después limpia las referencias en Firestore, o el panel intentará resolver
-rutas que ya no existen. Desde la consola de Firebase, sobre cada documento
-de `events/<slug>/credentials`, deja en `null`:
-
-- `photoPath`
-- `credentialImagePath`
-
-y pon `photoStatus` en `"removed"`.
-
-> El panel de moderación ya tolera una imagen ausente: `useImageUrl` cae a un
-> marcador en vez de romper la grilla. Aun así conviene limpiar los campos,
-> porque un `photoPath` que apunta a nada es un dato falso.
+Después deja `photoPath` y `credentialImagePath` en `null` en cada documento de
+`events/<slug>/credentials`, y `photoStatus` en `"removed"` si tenía foto.
 
 ## 2. Datos de inscripción, a los 12 meses
 
@@ -118,6 +127,9 @@ dispositivo de la persona. Una vez descargada o publicada, esa copia está
 fuera de nuestro alcance. La política ya lo dice con todas sus letras; la
 respuesta a la solicitud debería repetirlo en vez de dar a entender un retiro
 total.
+
+Si lo que piden borrar es una **foto del mural**, retírala desde
+`/admin/events/mural?slug=<slug>`: eso borra también el archivo guardado.
 
 ## Lo que este procedimiento deja fuera a propósito
 

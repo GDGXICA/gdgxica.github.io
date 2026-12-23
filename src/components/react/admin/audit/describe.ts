@@ -22,6 +22,7 @@ const EXACT: Record<string, string> = {
   "checkin.manual.create": "registró manualmente en check-in a",
   "credential.reminders": "envió recordatorios de credencial",
   "credential.bevy_status": "actualizó el estado en Bevy de",
+  "credential.images_purge": "borró las imágenes de credenciales vencidas de",
   "mural.photo.upload": "subió una foto al mural",
   "mural.photo.review": "moderó una foto del mural",
   "mural.photo.takedown": "retiró una foto del mural",
