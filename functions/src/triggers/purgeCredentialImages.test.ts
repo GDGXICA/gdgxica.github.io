@@ -180,37 +180,37 @@ describe("purgeCredentialImages", () => {
     );
   });
 
-  it("no borra nada si la fecha del evento es anterior a sus imágenes", async () => {
-    const wrongYear = ENDS_AT - 365 * DAY;
-    await run(1, async () => event(wrongYear));
+  it("una fecha de evento equivocada no borra imágenes recientes", async () => {
+    await run(1, async () => event(ENDS_AT - 365 * DAY));
     expect(h.files.size).toBe(2);
     expect(db.get(DOC)?.photoStatus).toBe("approved");
-    expect(h.audit).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({
-        severity: "warning",
-        details: { skipped: "images_newer_than_event", pending: 1 },
-      })
-    );
   });
 
-  it("una sola imagen posterior al evento detiene el borrado de todas", async () => {
+  it("una imagen tardía no detiene el borrado de las demás y tiene su propio plazo", async () => {
     const late = "credentials/devfest/c9/credential.jpg";
     h.files.add(late);
-    h.createdAt.set(late, new Date(ENDS_AT + 3 * DAY).toISOString());
-    await run(400);
-    expect(h.files.size).toBe(3);
-  });
+    h.createdAt.set(late, new Date(ENDS_AT + 60 * DAY).toISOString());
 
-  it("admite las credenciales creadas durante el evento o justo después", async () => {
-    h.createdAt.set(CARD, new Date(ENDS_AT + DAY).toISOString());
     await run(89);
+    expect(h.files).toEqual(new Set([late]));
+    await run(148);
+    expect(h.files).toEqual(new Set([late]));
+    await run(149);
     expect(h.files.size).toBe(0);
   });
 
-  it("no borra si el almacenamiento no dice cuándo se subió la imagen", async () => {
-    h.createdAt.set(PHOTO, undefined);
-    await run(400);
-    expect(h.files.size).toBe(2);
+  it("avisa si no sabe cuándo se subió una imagen, y borra el resto", async () => {
+    const undated = "credentials/devfest/c9/photo.jpg";
+    h.files.add(undated);
+    h.createdAt.set(undated, undefined);
+    await run(89);
+    expect(h.files).toEqual(new Set([undated]));
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        severity: "warning",
+        details: { skipped: "images_without_date", pending: 1 },
+      })
+    );
   });
 
   it("no marca como borrada una imagen que sigue ahí, y la reintenta", async () => {

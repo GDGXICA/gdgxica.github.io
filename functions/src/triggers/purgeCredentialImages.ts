@@ -17,30 +17,21 @@ import { writeAuditLog } from "../utils/audit";
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const CREDENTIAL_IMAGE_RETENTION_DAYS = 90;
 const PURGE_AFTER_DAYS = CREDENTIAL_IMAGE_RETENTION_DAYS - 1;
-const LATE_UPLOAD_GRACE_DAYS = 2;
 const CONCURRENCY = 10;
 
 type SkipReason =
   | "event_unavailable"
   | "event_not_found"
   | "event_without_date"
-  | "images_newer_than_event";
+  | "images_without_date";
 
 interface PurgeDeps {
   now: number;
   readEvent: (slug: string) => Promise<PublishedEvent | null>;
 }
 
-export function isPurgeDue(endsAt: number, now: number): boolean {
-  return now >= endsAt + PURGE_AFTER_DAYS * DAY_MS;
-}
-
-function hasImagesNewerThanEvent(
-  endsAt: number,
-  credentials: StoredCredentialImages[]
-): boolean {
-  const latest = endsAt + LATE_UPLOAD_GRACE_DAYS * DAY_MS;
-  return credentials.some(({ newestAt }) => newestAt > latest);
+export function isPurgeDue(since: number, now: number): boolean {
+  return now >= since + PURGE_AFTER_DAYS * DAY_MS;
 }
 
 async function auditSkipped(
@@ -154,12 +145,16 @@ export async function runCredentialImagePurge({
       await auditSkipped(slug, event.skipped, credentials.length);
       continue;
     }
-    if (!isPurgeDue(event.endsAt, now)) continue;
-    if (hasImagesNewerThanEvent(event.endsAt, credentials)) {
-      await auditSkipped(slug, "images_newer_than_event", credentials.length);
-      continue;
+    const { endsAt } = event;
+    if (!isPurgeDue(endsAt, now)) continue;
+    const undated = credentials.filter(({ newestAt }) => newestAt === Infinity);
+    if (undated.length > 0) {
+      await auditSkipped(slug, "images_without_date", undated.length);
     }
-    await purgeEvent(slug, credentials);
+    const due = credentials.filter(({ newestAt }) =>
+      isPurgeDue(Math.max(endsAt, newestAt), now)
+    );
+    if (due.length > 0) await purgeEvent(slug, due);
   }
 }
 

@@ -45,7 +45,9 @@ credentials/{slug}/{credentialId}/credential.jpg
 
 Cuando pasan 89 días desde el fin del evento, borra ambas y limpia sus
 referencias en `events/<slug>/credentials`. Borra el día 89 para no pasar nunca
-de los 90 prometidos. No toca los datos de inscripción ni el mural.
+de los 90 prometidos. Una imagen subida después del evento cuenta sus 89 días
+desde la subida: así una fecha de evento mal escrita no borra imágenes recientes,
+y una imagen tardía no frena el borrado de las demás. No toca los datos de inscripción ni el mural.
 
 **El borrado es definitivo.** Si hay que conservar alguna imagen con permiso de
 la persona, cópiala antes.
@@ -56,13 +58,13 @@ En `/admin/audit` queda una fila `credential.images_purge` por evento, con
 cuántas credenciales e imágenes se borraron. Si algo falla, la fila es de
 severidad `warning` y llega en el correo de alertas:
 
-| `details`                          | Qué pasó y qué hacer                                                                                                                   |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `failed` mayor que 0               | Algunas imágenes no se pudieron borrar. Se reintenta al día siguiente                                                                  |
-| `skipped: event_unavailable`       | No se pudo leer el evento en GitHub. Se reintenta al día siguiente                                                                     |
-| `skipped: event_not_found`         | El evento ya no está publicado, así que no hay fecha. Borra a mano                                                                     |
-| `skipped: event_without_date`      | La fecha del evento no se entiende. Corrígela en el panel o borra a mano                                                               |
-| `skipped: images_newer_than_event` | Hay imágenes subidas más de 2 días después del fin del evento. Casi siempre la fecha está mal: corrígela. Si es correcta, borra a mano |
+| `details`                      | Qué pasó y qué hacer                                                     |
+| ------------------------------ | ------------------------------------------------------------------------ |
+| `failed` mayor que 0           | Algunas imágenes no se pudieron borrar. Se reintenta al día siguiente    |
+| `skipped: event_unavailable`   | No se pudo leer el evento en GitHub. Se reintenta al día siguiente       |
+| `skipped: event_not_found`     | El evento ya no está publicado, así que no hay fecha. Borra a mano       |
+| `skipped: event_without_date`  | La fecha del evento no se entiende. Corrígela en el panel o borra a mano |
+| `skipped: images_without_date` | No se sabe cuándo se subió alguna imagen. Revísala y bórrala a mano      |
 
 Para ver qué queda guardado de un evento:
 
