@@ -72,6 +72,17 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("MuralUploadRoot", () => {
+  it("avisa que las fotos aprobadas son públicas y se conservan", async () => {
+    render(<MuralUploadRoot slug="devfest" headline="Fotos" />);
+
+    expect(
+      screen.getByText(/quedan públicas en la galería y las conservamos/)
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Cómo tratamos las fotos" })
+    ).toHaveAttribute("href", "/privacy-policy#fotos-del-mural");
+  });
+
   it("sube los archivos elegidos, de uno en uno", async () => {
     mocks.uploadMuralPhoto.mockResolvedValue({
       success: true,
@@ -87,11 +98,6 @@ describe("MuralUploadRoot", () => {
     );
   });
 
-  /**
-   * rate_ip es el ÚNICO tope que se pasa solo. Antes caía al error genérico y
-   * el bucle seguía con el resto de archivos, machacando una red que ya estaba
-   * diciendo que esperase.
-   */
   it("un 429 DETIENE el lote en vez de seguir con los demás", async () => {
     mocks.uploadMuralPhoto.mockResolvedValue({
       success: false,
@@ -127,11 +133,6 @@ describe("MuralUploadRoot", () => {
     await waitFor(() => expect(fileInput()).not.toBeDisabled());
   });
 
-  /**
-   * canvas.toDataURL revienta en Safari iOS con imágenes grandes. Sin
-   * try/catch la fase se quedaba en "working" para siempre y el formulario
-   * moría hasta recargar la página.
-   */
   it("si preparar la foto lanza, el formulario sigue utilizable", async () => {
     mocks.prepareMuralPhoto.mockRejectedValue(new Error("toDataURL"));
     render(<MuralUploadRoot slug="devfest" headline="Fotos" />);
@@ -323,7 +324,6 @@ describe("MuralUploadRoot al terminar el evento", () => {
     expect(fileInput()).toBeNull();
   });
 
-  // El límite de setTimeout es de unos 24,8 días; pasado de ahí dispara ya.
   it("no se cierra antes de tiempo cuando falta más de un mes", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(Date.parse(END) - 60 * 24 * 60 * 60 * 1000);

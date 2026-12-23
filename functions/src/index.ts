@@ -92,14 +92,9 @@ const app = express();
 const TRUSTED_PROXY_HOPS = 2;
 app.set("trust proxy", TRUSTED_PROXY_HOPS);
 
-// Registered BEFORE cors(), which answers OPTIONS itself and never calls
-// next() — anything after it would be dead code for preflight. See the
-// note in middleware/cors.ts for what this does and does not cover.
 app.use(rejectDisallowedOrigin);
 app.use(
   cors({
-    // Disallowed origins were already answered with 403 above, so this
-    // only decides which headers to attach for callers let through.
     origin: (origin, callback) =>
       callback(null, !origin || isAllowedOrigin(origin)),
     exposedHeaders: ["X-Server-Time-Ms"],
@@ -107,21 +102,8 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 
-// Contexto de auditoría ANTES del limitador de perímetro: así un 429 también
-// lleva su id de correlación. Si alguien satura la API, lo que hace falta poder
-// hacer es cruzar esas respuestas rechazadas con lo que sí llegó a pasar.
 app.use(auditContext());
 
-/**
- * Registra el 429 antes de responderlo, conservando el mensaje propio de cada
- * limitador.
- *
- * Va en el nivel `rollup`: agotar un limitador es gratis por definición, así
- * que solo la primera vez de cada (evento, red, uid) escribe fila y el resto
- * cuenta en memoria. Sin esto, quien saturara la API no dejaba constancia
- * ninguna en el panel, y una ráfaga de 429 es precisamente lo que distingue un
- * pico de tráfico legítimo de alguien insistiendo.
- */
 function limitExceeded(limiter: string) {
   return (
     req: express.Request,
@@ -139,11 +121,8 @@ function limitExceeded(limiter: string) {
   };
 }
 
-// Latched so the warning below fires once per cold start, not per request.
 let warnedMissingIp = false;
 
-// Outer perimeter limit: large window, generous cap. Protects against
-// raw IP floods that haven't yet been authenticated.
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -154,17 +133,6 @@ app.use(
         : 300,
     standardHeaders: true,
     legacyHeaders: false,
-    // Skip rather than fall back to a shared key. Keying every caller
-    // into one bucket would turn an undefined req.ip into a global 429
-    // for everyone after 300 requests — including the check-in panel
-    // mid-event. Losing the perimeter limit is the milder failure: the
-    // per-uid writeLimiter still guards every expensive route.
-    //
-    // Announced once per cold start rather than per request: skipping is
-    // a real weakening of the outer defence, and the previous behaviour
-    // at least made noise (it threw ERR_ERL_UNDEFINED_IP_ADDRESS, which
-    // is how this was noticed). Silence here would mean the API serves
-    // unlimited unauthenticated traffic with nothing saying so.
     skip: (req) => {
       if (req.ip) return false;
       if (!warnedMissingIp) {
@@ -183,9 +151,6 @@ app.use(
   })
 );
 
-// Per-user mutation limit: applies after auth, keys by Firebase UID so
-// abusive admins/organizers can't spam writes (and exhaust the GitHub
-// API quota for the data repo) by rotating IPs.
 const writeLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
@@ -194,9 +159,6 @@ const writeLimiter = rateLimit({
   keyGenerator: (req) => {
     const uid = (req as { user?: { uid?: string } }).user?.uid;
     if (uid) return `u:${uid}`;
-    // express-rate-limit v8 requires routing IP-based keys through
-    // ipKeyGenerator() so IPv6 addresses are normalized and can't be
-    // used to bypass the limit by rotating the suffix.
     return `ip:${ipKeyGenerator(req.ip ?? "unknown")}`;
   },
   handler: limitExceeded("write"),
@@ -206,9 +168,6 @@ const writeLimiter = rateLimit({
   },
 });
 
-// Public participant /join endpoint runs on Firebase anon tokens, which
-// any client can mint without cost — UID-based limiting is therefore
-// bypassable. We pin this limiter to the IP only.
 const joinLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 1500,
@@ -232,15 +191,6 @@ const quizAnswerLimiter = rateLimit({
   message: { success: false, error: "Demasiadas respuestas desde esta red" },
 });
 
-// Calling bingo balls does not belong on writeLimiter. That limiter caps
-// an organizer at 30 writes/minute to protect the GitHub API quota for
-// the data repo, and a ball touches neither — it is one small update to
-// one Firestore doc. Sharing it meant an admin calling a 48-ball game at
-// any pace faster than one ball every two seconds got "slow down" partway
-// through, with the rest of the bag unreachable (caught in an end-to-end
-// run: it died on ball 25). The real ceiling is the bag itself: once the
-// sequence is exhausted the endpoint 400s, so an instance can never serve
-// more draws than it has terms.
 const ballLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 120,
@@ -273,13 +223,6 @@ const minigameOperateLimiter = rateLimit({
   },
 });
 
-// Classic-bingo claims are public and anon-token-backed like /join, so
-// they are keyed by IP too — but on their own counter. A whole venue
-// usually shares one NAT address, and sharing joinLimiter would let the
-// scan-the-QR rush use up the budget and then throttle the first winner
-// at the exact moment they press ¡BINGO!. The cap is comfortable because
-// the staggered card dealing keeps genuine claims minutes apart, and the
-// handler verifies each one against the balls it actually called.
 const claimLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,
@@ -293,19 +236,6 @@ const claimLimiter = rateLimit({
   },
 });
 
-// Public credential submissions. Same reasoning as joinLimiter: this
-// endpoint accepts anonymous Firebase tokens, which any client mints for
-// free, so a UID-based key is bypassable and the limit is pinned to the IP.
-//
-// 8/hour rather than something tighter because the realistic false positive
-// is a university or office NAT putting dozens of attendees behind one
-// address, and an actionable message matters more than the exact number.
-// Deliberately NOT keyed by DNI — that would reintroduce the lockout that
-// allowing duplicate DNIs exists to avoid.
-//
-// Counter propio, no compartido con claimLimiter: son públicos los dos y
-// van por IP, pero mezclarlos dejaría que la avalancha de credenciales
-// agotara el cupo de quien canta bingo, y al revés.
 const credentialLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 8,
@@ -375,10 +305,8 @@ app.get("/api/time", (_req, res) => {
   res.json({ success: true, data: { serverTimeMs: Date.now() } });
 });
 
-// Auth
 app.post("/api/auth/register", requireAuth(), register);
 
-// Events
 app.get("/api/events", requirePermission("events:read"), events.listEvents);
 app.get(
   "/api/events/:id",
@@ -409,7 +337,6 @@ app.delete(
   events.deleteEvent
 );
 
-// Team
 app.get("/api/team", requirePermission("team:read"), team.listTeam);
 app.post(
   "/api/team",
@@ -434,7 +361,6 @@ app.delete(
   team.deleteTeamMember
 );
 
-// Speakers
 app.get(
   "/api/speakers",
   requirePermission("speakers:read"),
@@ -463,10 +389,6 @@ app.delete(
   speakers.deleteSpeaker
 );
 
-// Posts del foro. Leer incluye los borradores, que existen en el repo de
-// datos pero el sitio filtra; escribir cubre crear, editar y subir imágenes;
-// borrar va aparte y se queda en admin, la misma asimetría que con los
-// eventos — un organizador publica, retirar algo ya publicado pesa más.
 app.get("/api/posts", requirePermission("posts:read"), posts.listPosts);
 app.get("/api/posts/:id", requirePermission("posts:read"), vid, posts.getPost);
 app.post(
@@ -491,8 +413,6 @@ app.delete(
   writeLimiter,
   posts.deletePost
 );
-// La imagen NO cuelga de un post concreto: el editor la sube mientras escribe,
-// antes de que el post exista, y la misma imagen puede aparecer en varios.
 app.post(
   "/api/posts/images",
   requirePermission("posts:write"),
@@ -501,7 +421,6 @@ app.post(
   posts.uploadPostImage
 );
 
-// Sponsors
 app.get(
   "/api/sponsors",
   requirePermission("sponsors:read"),
@@ -530,7 +449,6 @@ app.delete(
   sponsors.deleteSponsor
 );
 
-// Stats
 app.get("/api/stats", requirePermission("stats:read"), stats.getStats);
 app.put(
   "/api/stats",
@@ -540,10 +458,6 @@ app.put(
   stats.updateStats
 );
 
-// Users
-// Devuelve los docs completos, con correo, grants y revocaciones. Agrupado por
-// hora: el panel lo pide en cada montaje y en cada foco de pestaña, así que una
-// fila por llamada sería una fila por vista de página.
 app.get(
   "/api/users",
   requirePermission("users:read"),
@@ -572,10 +486,6 @@ app.put(
   users.updateGrants
 );
 
-// Audit log — de solo lectura, y solo para quien tenga `audit:read`.
-// Quién leyó el registro es justo el tipo de cosa que un registro de auditoría
-// debería contar, y hasta ahora era la única pantalla que no dejaba rastro de
-// sus propios lectores.
 app.get(
   "/api/audit",
   requirePermission("audit:read"),
@@ -583,21 +493,11 @@ app.get(
   audit.listAudit
 );
 
-// Access — solicitudes e invitaciones.
-//
-// Crear una solicitud y canjear una invitación son las dos únicas rutas que
-// puede llamar alguien SIN permisos (solo con sesión iniciada), así que
-// llevan un limitador propio y estrecho: son la superficie que ve cualquiera
-// con una cuenta de Google.
 const accessLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 5,
   standardHeaders: true,
   legacyHeaders: false,
-  // Pinned to the IP, not the uid: these two routes accept any Firebase
-  // token, and anonymous ones can be minted for free — a per-uid bucket is
-  // bypassable by rotating accounts, which is exactly what a token-guessing
-  // client would do. Same reasoning as joinLimiter above.
   keyGenerator: (req) => `ip:${ipKeyGenerator(req.ip ?? "unknown")}`,
   handler: limitExceeded("access"),
   message: {
@@ -606,11 +506,6 @@ const accessLimiter = rateLimit({
   },
 });
 
-// Propuestas de contenido. `proposals:create` basta para crear y listar —el
-// handler filtra a las propias de quien no revisa—, mientras que revisar y
-// publicar exigen `proposals:review`. Publicar es un paso aparte de aprobar:
-// aceptar el contenido y escribirlo en el repo público son decisiones
-// distintas.
 app.get(
   "/api/proposals",
   requirePermission("proposals:create"),
@@ -644,9 +539,6 @@ app.post(
   proposals.publishProposal
 );
 
-// Asignaciones de staff por evento. Gestionarlas exige `users:role:write`:
-// asignar a alguien a un evento es concederle permisos, aunque acotados, y
-// debe pesar lo mismo que cambiar un rol.
 app.get(
   "/api/events/:slug/staff",
   requirePermission("roster:read", { scopeParam: "slug" }),
@@ -670,8 +562,6 @@ app.delete(
   eventStaff.removeStaff
 );
 
-// Eventos asignados a quien llama. Solo necesita sesión: devuelve
-// exclusivamente las asignaciones propias, nunca las de otra persona.
 app.get("/api/me/events", requireAuth(), eventStaff.listMyEvents);
 
 app.get("/api/access/requests/me", requireAuth(), access.getMyRequest);
@@ -719,7 +609,6 @@ app.delete(
   access.revokeInvitation
 );
 
-// Forms
 app.get("/api/forms", requirePermission("forms:read"), forms.listForms);
 app.post(
   "/api/forms",
@@ -743,9 +632,6 @@ app.delete(
   writeLimiter,
   forms.deleteForm
 );
-// Por llamada, SIN agrupar: es una exportación masiva de datos personales de
-// quien respondió, se usa poco y a propósito. Aquí cada lectura es un hecho
-// distinto que hay que poder fechar, no ruido de tener el panel abierto.
 app.get(
   "/api/forms/:id/responses",
   requirePermission("forms:responses:read"),
@@ -754,7 +640,6 @@ app.get(
   forms.getFormResponses
 );
 
-// Locations
 app.get("/api/locations", requirePermission("locations:read"), locations.list);
 app.post(
   "/api/locations",
@@ -779,8 +664,6 @@ app.delete(
   locations.remove
 );
 
-// Minigame Templates — la plantilla es global, no cuelga de ningún evento,
-// así que su permiso nunca se acota por alcance.
 app.get(
   "/api/minigame-templates",
   requirePermission("minigames:template:read"),
@@ -809,12 +692,6 @@ app.delete(
   minigameTemplates.remove
 );
 
-// Minigame Instances — acotadas al evento: `scopeParam` permite que un
-// voluntario asignado a ESE evento las opere, sin darle los demás.
-//
-// Operar (iniciar, cerrar, pasar preguntas, ruleta, bingo, palabras) y
-// gestionar (agregar o quitar dinámicas del evento) son permisos distintos:
-// quien conduce las dinámicas en vivo no tiene por qué poder crearlas.
 const minigamesOfEvent = () =>
   requirePermission("minigames:operate", { scopeParam: "slug" });
 const manageMinigamesOfEvent = () =>
@@ -886,8 +763,6 @@ app.delete(
   minigameInstances.remove
 );
 
-// Stateless HMAC guest session for minigame participants (avoids Firebase Auth's
-// 100 anonymous sign-ups/hour/IP cap on shared event venue Wi-Fi).
 app.post(
   "/api/events/:slug/minigames/session",
   slugP,
@@ -895,7 +770,6 @@ app.post(
   createGuestSession
 );
 
-// Public participant join — accepts Firebase tokens (incl. anon) or signed guest sessions.
 app.post(
   "/api/events/:slug/minigames/join",
   requireParticipantAuth(),
@@ -905,7 +779,6 @@ app.post(
   minigameJoin.join
 );
 
-// Public credential submission — accepts any Firebase token (incl. anon).
 app.post(
   "/api/events/:slug/credentials",
   verifyAppCheck("credenciales"),
@@ -916,10 +789,6 @@ app.post(
   credentials.createCredential
 );
 
-// Attaching the composed card is a SECOND public call, not part of create:
-// the group letter comes from a server-assigned sequence number, so the
-// client cannot render the final card until create has returned. The
-// handler pins the write to the anonymous UID that created the record.
 app.patch(
   "/api/events/:slug/credentials/:id/image",
   verifyAppCheck("credenciales"),
@@ -931,11 +800,6 @@ app.patch(
   credentials.attachCredentialImage
 );
 
-// Credential administration. Scoped with `scopeParam: "slug"` so a
-// volunteer assigned to one event works that event's queue and nothing
-// else — the same shape check-in already uses. Reading the list is gated
-// by `roster:read` in firestore.rules, since a credential is attendee PII
-// exactly like a roster row; these three are the write side.
 app.patch(
   "/api/events/:slug/credentials/:id/bevy",
   requirePermission("credentials:operate", { scopeParam: "slug" }),
@@ -945,12 +809,6 @@ app.patch(
   validateBody(credentialBevyStatusSchema),
   credentials.setBevyStatus
 );
-// Photo moderation is admin-only, unlike the rest of this block. Taking a
-// photo down is a judgement call about what appears over GDG branding, and
-// it is irreversible: the Storage objects are deleted, not archived. That
-// weighs differently from marking a row loaded into Bevy, which is
-// bookkeeping a volunteer can correct. `credentials:moderate` is in no
-// role bundle, so only `admin` — which holds every permission — has it.
 app.patch(
   "/api/events/:slug/credentials/:id/photo",
   requirePermission("credentials:moderate", { scopeParam: "slug" }),
@@ -984,10 +842,6 @@ app.post(
   credentials.reconcileCredentials
 );
 
-// Moderar el mural (aprobar o rechazar lo pendiente) y gestionarlo (retirar
-// fotos ya publicadas, ajustes y límites, bloquear a quien sube) son permisos
-// distintos: quien revisa fotos en el evento no tiene por qué poder cerrar el
-// mural ni cambiar sus límites.
 const muralOfEvent = () =>
   requirePermission("mural:moderate", { scopeParam: "slug" });
 const manageMuralOfEvent = () =>
@@ -1049,10 +903,6 @@ app.patch(
   mural.blockUploader
 );
 
-// Which service sends credential email. Global configuration rather than a
-// per-event operation, so it carries its own admin-only permission — and
-// it is read on every drain run, which is what lets a failing provider be
-// swapped out mid-event without a deploy.
 app.get(
   "/api/settings/email",
   requirePermission("email:transport"),
@@ -1066,7 +916,6 @@ app.put(
   emailSettings.setEmailSettings
 );
 
-// Roulette spin
 app.post(
   "/api/events/:slug/minigames/:id/roulette/spin",
   minigamesOfEvent(),
@@ -1076,13 +925,6 @@ app.post(
   minigameRoulette.spin
 );
 
-// Classic bingo: whoever runs the event calls one ball at a time...
-//
-// Llegó de main como `requireRole("admin")`, que esta rama elimina. Cantar
-// bolas es operar los minijuegos DE ESE evento, igual que girar la ruleta o
-// avanzar el quiz, así que va con el mismo permiso acotado: un voluntario
-// asignado al evento puede llevarlo, y nadie puede tocar el bingo de un
-// evento que no es suyo.
 app.post(
   "/api/events/:slug/minigames/:id/bingo/draw",
   minigamesOfEvent(),
@@ -1091,9 +933,6 @@ app.post(
   ballLimiter,
   minigameBingo.drawBall
 );
-// ...and participants claim the line themselves. The handler re-derives
-// the win from the server's own record of called balls, so a flood of
-// bogus claims cannot manufacture a winner.
 app.post(
   "/api/events/:slug/minigames/:id/bingo/claim",
   requireAuth(),
@@ -1103,7 +942,6 @@ app.post(
   minigameBingo.claim
 );
 
-// Word cloud moderation + bingo winners
 const vwid = validateParamId("wordId");
 app.get(
   "/api/events/:slug/minigames/:id/words",
@@ -1130,17 +968,12 @@ app.get(
   minigameWords.listWinners
 );
 
-// Certificates per event. A queue: these routes decide who receives which
-// certificate and flip them to `queued`; triggers/drainCertificateEmails.ts
-// sends them. Attendees are re-checked against the roster's check-in on
-// the server, never taken from the client.
 const certificatesOfEvent = () =>
   requirePermission("certificates:send", { scopeParam: "slug" });
 app.get(
   "/api/events/:slug/certificates",
   certificatesOfEvent(),
   slugP,
-  // Names and emails of every attendee who checked in.
   auditedRead("read.certificates", "event", {
     dedupe: true,
     targetIdParam: "slug",
@@ -1202,8 +1035,6 @@ app.delete(
   writeLimiter,
   eventCertificates.removeCertificatePerson
 );
-// Not tied to an event: the preview renders whatever the form holds, and
-// manual certificates carry their own event data.
 app.post(
   "/api/certificates/preview",
   requirePermission("certificates:send"),
@@ -1214,7 +1045,6 @@ app.post(
 app.get(
   "/api/certificates/manual",
   requirePermission("certificates:send"),
-  // Names and emails, like the per-event list.
   auditedRead("read.certificates", "certificate_manual", { dedupe: true }),
   eventCertificates.listManualCertificates
 );
@@ -1226,9 +1056,6 @@ app.post(
   eventCertificates.createManualCertificates
 );
 
-// On-site check-in. The roster import is the only write that goes
-// through the API — volunteers toggle check-in straight against
-// Firestore so the write can be queued when venue wifi drops.
 app.post(
   "/api/events/:slug/checkin/import",
   requirePermission("checkin:import", { scopeParam: "slug" }),
@@ -1246,7 +1073,6 @@ app.post(
   checkin.registerManualAttendee
 );
 
-// Rebuild
 app.post(
   "/api/rebuild",
   requirePermission("rebuild:trigger"),
@@ -1254,16 +1080,6 @@ app.post(
   triggerRebuild
 );
 
-// Manejador de errores global. Va DESPUÉS de todas las rutas: express lo
-// distingue por tener cuatro parámetros, y solo recibe lo que ningún handler
-// capturó.
-//
-// Cada handler envuelve su cuerpo en try/catch y devuelve `safeError`, así que
-// esto no debería dispararse nunca. Existe porque hasta ahora un throw FUERA
-// de ese try —en `validateBody`, en un middleware, en un `JSON.parse` de un
-// cuerpo malformado— caía en el manejador por defecto de express, que responde
-// con el stack trace en texto plano. Eso filtra rutas del repo y estructura
-// interna a quien mande basura a propósito, y no deja constancia de nada.
 app.use(
   (
     err: unknown,
@@ -1282,8 +1098,6 @@ app.use(
   }
 );
 
-// Default scale-to-zero outside events; override with API_MIN_INSTANCES=2
-// during live 300-user events to eliminate cold starts.
 const parsedMinInstances = Number.parseInt(
   process.env.API_MIN_INSTANCES ?? "0",
   10
@@ -1302,41 +1116,22 @@ export const api = onRequest(
     cpu: 2,
     concurrency: 150,
     minInstances: apiMinInstances,
-    // Techo de instancias concurrentes. Gen2 usa 100 por defecto, y sin límite
-    // tres cosas escalan a la vez sin freno: el coste de un ataque, las
-    // escrituras de auditoría que ese ataque genera, y la deriva de los seis
-    // rate limiters —que guardan su contador en memoria, así que cada
-    // instancia nueva estrena presupuesto y el límite real es
-    // `instancias × cupo`. Diez instancias sirven de sobra el tráfico de un
-    // DevFest y acotan las tres cosas de una vez.
     maxInstances: 10,
   },
   app
 );
 
-// Firestore trigger: incrementally maintains aggregates/current per
-// minigame instance whenever a participant response is created.
 export {
   onMinigameResponseWritten,
   onMinigameParticipantCreated,
 } from "./triggers/recomputeAggregates";
 export { finishQuizQuestion } from "./handlers/minigameQuiz";
-// Audita el check-in. Es la única mutación del panel que no pasa por esta API
-// —va directa a Firestore para poder encolarse sin wifi—, así que un trigger es
-// el único sitio desde el que se puede registrar.
 export { onRosterCheckinWritten } from "./triggers/auditCheckin";
-// Deploying this creates a Cloud Scheduler job. It declares the Gmail
-// secrets itself; the `api` function's secrets array does not extend here.
 export { drainCredentialEmails } from "./triggers/drainCredentialEmails";
-// The certificate queue: a Cloud Tasks drain (the API enqueues it when an
-// organizer sends) and a five-minute schedule for retries and leftovers.
-// Both declare their own secrets, like the credential drain.
+export { purgeCredentialImages } from "./triggers/purgeCredentialImages";
 export {
   drainCertificateEmails,
   scheduleCertificateDrain,
 } from "./triggers/drainCertificateEmails";
-// Aviso por correo de lo que hay que revisar en el registro: sin esto, toda la
-// instrumentación solo sirve si alguien se acuerda de abrir el panel.
 export { auditAlerts } from "./triggers/auditAlerts";
-// Copia mensual de audit_log fuera de Firestore, donde el Admin SDK no llega.
 export { exportAudit } from "./triggers/exportAudit";
