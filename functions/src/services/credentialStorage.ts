@@ -102,6 +102,7 @@ export async function deleteCredentialImages(
 export interface StoredCredentialImages {
   credentialId: string;
   paths: string[];
+  newestAt: number;
 }
 
 const CREDENTIAL_IMAGE_PATH =
@@ -114,26 +115,26 @@ export async function listCredentialImages(): Promise<
     .storage()
     .bucket()
     .getFiles({ prefix: "credentials/" });
-  const bySlug = new Map<string, Map<string, string[]>>();
-  for (const { name } of files) {
+  const bySlug = new Map<string, Map<string, StoredCredentialImages>>();
+  for (const { name, metadata } of files) {
     const match = CREDENTIAL_IMAGE_PATH.exec(name);
     if (!match) continue;
     const [, slug, credentialId] = match;
-    const credentials = bySlug.get(slug) ?? new Map<string, string[]>();
-    credentials.set(credentialId, [
-      ...(credentials.get(credentialId) ?? []),
-      name,
-    ]);
+    const createdAt = Date.parse(String(metadata?.timeCreated ?? ""));
+    const credentials = bySlug.get(slug) ?? new Map();
+    const stored = credentials.get(credentialId);
+    credentials.set(credentialId, {
+      credentialId,
+      paths: [...(stored?.paths ?? []), name],
+      newestAt: Math.max(
+        stored?.newestAt ?? 0,
+        Number.isNaN(createdAt) ? Infinity : createdAt
+      ),
+    });
     bySlug.set(slug, credentials);
   }
   return new Map(
-    [...bySlug].map(([slug, credentials]) => [
-      slug,
-      [...credentials].map(([credentialId, paths]) => ({
-        credentialId,
-        paths,
-      })),
-    ])
+    [...bySlug].map(([slug, credentials]) => [slug, [...credentials.values()]])
   );
 }
 

@@ -17,10 +17,14 @@ import { writeAuditLog } from "../utils/audit";
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const CREDENTIAL_IMAGE_RETENTION_DAYS = 90;
 const PURGE_AFTER_DAYS = CREDENTIAL_IMAGE_RETENTION_DAYS - 1;
+const LATE_UPLOAD_GRACE_DAYS = 2;
 const CONCURRENCY = 10;
 
 type SkipReason =
-  "event_unavailable" | "event_not_found" | "event_without_date";
+  | "event_unavailable"
+  | "event_not_found"
+  | "event_without_date"
+  | "images_newer_than_event";
 
 interface PurgeDeps {
   now: number;
@@ -29,6 +33,30 @@ interface PurgeDeps {
 
 export function isPurgeDue(endsAt: number, now: number): boolean {
   return now >= endsAt + PURGE_AFTER_DAYS * DAY_MS;
+}
+
+function hasImagesNewerThanEvent(
+  endsAt: number,
+  credentials: StoredCredentialImages[]
+): boolean {
+  const latest = endsAt + LATE_UPLOAD_GRACE_DAYS * DAY_MS;
+  return credentials.some(({ newestAt }) => newestAt > latest);
+}
+
+async function auditSkipped(
+  slug: string,
+  skipped: SkipReason,
+  pending: number
+): Promise<void> {
+  await writeAuditLog({
+    action: "credential.images_purge",
+    performedBy: "system",
+    targetId: slug,
+    targetType: "event",
+    outcome: "failure",
+    severity: "warning",
+    details: { skipped, pending },
+  });
 }
 
 async function resolveEventEnd(
@@ -123,18 +151,14 @@ export async function runCredentialImagePurge({
   for (const [slug, credentials] of byEvent) {
     const event = await resolveEventEnd(slug, readEvent);
     if ("skipped" in event) {
-      await writeAuditLog({
-        action: "credential.images_purge",
-        performedBy: "system",
-        targetId: slug,
-        targetType: "event",
-        outcome: "failure",
-        severity: "warning",
-        details: { skipped: event.skipped, pending: credentials.length },
-      });
+      await auditSkipped(slug, event.skipped, credentials.length);
       continue;
     }
     if (!isPurgeDue(event.endsAt, now)) continue;
+    if (hasImagesNewerThanEvent(event.endsAt, credentials)) {
+      await auditSkipped(slug, "images_newer_than_event", credentials.length);
+      continue;
+    }
     await purgeEvent(slug, credentials);
   }
 }

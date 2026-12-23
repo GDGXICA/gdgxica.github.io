@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   files: new Set<string>(),
   failing: new Set<string>(),
+  createdAt: new Map<string, string | undefined>(),
   audit: vi.fn(),
   options: [] as { schedule?: string; secrets?: unknown[] }[],
 }));
@@ -16,7 +17,14 @@ vi.mock("firebase-admin", async () => {
         getFiles: async ({ prefix }: { prefix: string }) => [
           [...h.files]
             .filter((name) => name.startsWith(prefix))
-            .map((name) => ({ name })),
+            .map((name) => ({
+              name,
+              metadata: {
+                timeCreated: h.createdAt.has(name)
+                  ? h.createdAt.get(name)
+                  : "2026-11-20T15:00:00Z",
+              },
+            })),
         ],
         file: (name: string) => ({
           delete: async () => {
@@ -86,6 +94,7 @@ beforeEach(() => {
   db = resetFakeFirestore();
   h.audit.mockReset();
   h.failing.clear();
+  h.createdAt.clear();
   h.files = new Set([PHOTO, CARD]);
   db.seed(DOC, {
     firstName: "Ana",
@@ -169,6 +178,39 @@ describe("purgeCredentialImages", () => {
         details: { skipped, pending: 1 },
       })
     );
+  });
+
+  it("no borra nada si la fecha del evento es anterior a sus imágenes", async () => {
+    const wrongYear = ENDS_AT - 365 * DAY;
+    await run(1, async () => event(wrongYear));
+    expect(h.files.size).toBe(2);
+    expect(db.get(DOC)?.photoStatus).toBe("approved");
+    expect(h.audit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        severity: "warning",
+        details: { skipped: "images_newer_than_event", pending: 1 },
+      })
+    );
+  });
+
+  it("una sola imagen posterior al evento detiene el borrado de todas", async () => {
+    const late = "credentials/devfest/c9/credential.jpg";
+    h.files.add(late);
+    h.createdAt.set(late, new Date(ENDS_AT + 3 * DAY).toISOString());
+    await run(400);
+    expect(h.files.size).toBe(3);
+  });
+
+  it("admite las credenciales creadas durante el evento o justo después", async () => {
+    h.createdAt.set(CARD, new Date(ENDS_AT + DAY).toISOString());
+    await run(89);
+    expect(h.files.size).toBe(0);
+  });
+
+  it("no borra si el almacenamiento no dice cuándo se subió la imagen", async () => {
+    h.createdAt.set(PHOTO, undefined);
+    await run(400);
+    expect(h.files.size).toBe(2);
   });
 
   it("no marca como borrada una imagen que sigue ahí, y la reintenta", async () => {

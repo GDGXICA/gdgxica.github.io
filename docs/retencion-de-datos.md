@@ -56,12 +56,13 @@ En `/admin/audit` queda una fila `credential.images_purge` por evento, con
 cuántas credenciales e imágenes se borraron. Si algo falla, la fila es de
 severidad `warning` y llega en el correo de alertas:
 
-| `details`                     | Qué pasó y qué hacer                                                     |
-| ----------------------------- | ------------------------------------------------------------------------ |
-| `failed` mayor que 0          | Algunas imágenes no se pudieron borrar. Se reintenta al día siguiente    |
-| `skipped: event_unavailable`  | No se pudo leer el evento en GitHub. Se reintenta al día siguiente       |
-| `skipped: event_not_found`    | El evento ya no está publicado, así que no hay fecha. Borra a mano       |
-| `skipped: event_without_date` | La fecha del evento no se entiende. Corrígela en el panel o borra a mano |
+| `details`                          | Qué pasó y qué hacer                                                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `failed` mayor que 0               | Algunas imágenes no se pudieron borrar. Se reintenta al día siguiente                                                                  |
+| `skipped: event_unavailable`       | No se pudo leer el evento en GitHub. Se reintenta al día siguiente                                                                     |
+| `skipped: event_not_found`         | El evento ya no está publicado, así que no hay fecha. Borra a mano                                                                     |
+| `skipped: event_without_date`      | La fecha del evento no se entiende. Corrígela en el panel o borra a mano                                                               |
+| `skipped: images_newer_than_event` | Hay imágenes subidas más de 2 días después del fin del evento. Casi siempre la fecha está mal: corrígela. Si es correcta, borra a mano |
 
 Para ver qué queda guardado de un evento:
 
