@@ -28,10 +28,6 @@ describe("baseline firestore.rules", () => {
     await assertFails(setDoc(doc(anon, "audit_log/x"), { action: "x" }));
   });
 
-  // The rule closes read AND write, but only the write half was covered. The
-  // read half is the one that matters more now: entries carry the actor's email
-  // and the network prefix they acted from, so a client-side read would hand
-  // that to anyone who opened a console.
   it("denies anonymous reads of audit_log", async () => {
     const env = await getTestEnv();
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -43,8 +39,6 @@ describe("baseline firestore.rules", () => {
     await assertFails(getDoc(doc(anon, "audit_log/seeded")));
   });
 
-  // Signing in changes nothing: audit_log is reachable only through
-  // GET /api/audit, which checks the `audit:read` permission.
   it("denies a signed-in user from reading audit_log", async () => {
     const env = await getTestEnv();
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -58,7 +52,6 @@ describe("baseline firestore.rules", () => {
 
   it("denies authenticated user from reading another user's profile", async () => {
     const env = await getTestEnv();
-    // Seed a user doc bypassing rules so the read target exists.
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), "users/user-a"), {
         uid: "user-a",
@@ -95,14 +88,32 @@ describe("baseline firestore.rules", () => {
     );
   });
 
-  it("allows a user to create their own profile with role=member", async () => {
+  it("denies a user from creating their own profile, even as a bare member", async () => {
     const env = await getTestEnv();
-    const userA = env.authenticatedContext("user-a").firestore();
-    await assertSucceeds(
+    const userA = env
+      .authenticatedContext("user-a", { email: "a@example.com" })
+      .firestore();
+    await assertFails(
       setDoc(doc(userA, "users/user-a"), {
         uid: "user-a",
         email: "a@example.com",
         displayName: "A",
+        photoURL: "",
+        role: "member",
+      })
+    );
+  });
+
+  it("denies creating a profile that claims someone else's identity", async () => {
+    const env = await getTestEnv();
+    const attacker = env
+      .authenticatedContext("attacker", { email: "attacker@example.com" })
+      .firestore();
+    await assertFails(
+      setDoc(doc(attacker, "users/attacker"), {
+        uid: "victim",
+        email: "victim@example.com",
+        displayName: "Victim",
         photoURL: "",
         role: "member",
       })

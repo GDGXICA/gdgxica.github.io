@@ -51,7 +51,6 @@ async function seedAttendee(path: string) {
   });
 }
 
-/** Un futuro/pasado relativo, para asignaciones con caducidad. */
 const inAnHour = () => new Date(Date.now() + 3_600_000);
 const anHourAgo = () => new Date(Date.now() - 3_600_000);
 
@@ -76,8 +75,6 @@ describe("alcance por evento", () => {
       await assertSucceeds(getDoc(doc(vol, ATTENDEE_A)));
     });
 
-    // Este es el agujero que motivó todo el cambio: antes `isOrganizer()`
-    // abría el roster de CUALQUIER evento a quien tuviera el rol.
     it("NO lee el roster de un evento donde no está asignado", async () => {
       const env = await getTestEnv();
       await seedAttendee(ATTENDEE_B);
@@ -126,9 +123,6 @@ describe("alcance por evento", () => {
           checkedIn: true,
           checkedInAt: serverTimestamp(),
           checkedInBy: "vol-1",
-          // Las reglas exigen atribución de la ACCIÓN en toda escritura del
-          // roster, para que el trigger de auditoría sepa quién la hizo, y la
-          // fecha fijada al reloj del servidor.
           lastActionBy: "vol-1",
           lastActionAt: serverTimestamp(),
         })
@@ -149,7 +143,6 @@ describe("alcance por evento", () => {
       );
     });
 
-    // Una asignación puede acotarse a algunas herramientas.
     it("NO marca ni lee el roster si su asignación es solo del mural", async () => {
       const env = await getTestEnv();
       await seedAttendee(ATTENDEE_A);
@@ -326,10 +319,10 @@ describe("alcance por evento", () => {
   });
 
   describe("autoalta de usuario", () => {
-    it("permite crearse como member sin privilegios", async () => {
+    it("RECHAZA crearse como member: el alta pasa solo por la API", async () => {
       const env = await getTestEnv();
       const nuevo = env.authenticatedContext("new-1").firestore();
-      await assertSucceeds(
+      await assertFails(
         setDoc(doc(nuevo, "users/new-1"), {
           uid: "new-1",
           role: "member",
@@ -340,9 +333,6 @@ describe("alcance por evento", () => {
       );
     });
 
-    // Sin esta comprobación, cualquiera podría darse de alta como `member`
-    // y concederse en el mismo write los permisos que quisiera, porque los
-    // grants suman por encima del rol.
     it("RECHAZA autoconcederse grants en el alta", async () => {
       const env = await getTestEnv();
       const atacante = env.authenticatedContext("evil-1").firestore();

@@ -20,11 +20,6 @@ import { actorDominates, countActiveAdmins } from "../auth/guards";
 const MAX_REASON = 500;
 const MAX_GRANTS = 50;
 
-/**
- * Todo cambio de acceso deja constancia de POR QUÉ se hizo. Sin esto la
- * auditoría dice quién tocó qué pero no si estaba justificado, que es lo
- * único que sirve al revisarla meses después.
- */
 function readReason(body: unknown): string | null {
   const reason = (body as { reason?: unknown })?.reason;
   if (typeof reason !== "string") return null;
@@ -41,7 +36,10 @@ export async function listUsers(_req: Request, res: Response) {
       .orderBy("createdAt", "desc")
       .get();
 
-    const users = snapshot.docs.map((doc) => doc.data());
+    const users = snapshot.docs.map((doc) => ({
+      ...doc.data(),
+      uid: doc.id,
+    }));
     res.json({ success: true, data: users });
   } catch (err) {
     res.status(500).json({ success: false, error: safeError(err) });
@@ -88,8 +86,6 @@ export async function updateRole(req: Request, res: Response) {
 
     const previousRole = userDoc.data()?.role as Role | undefined;
 
-    // No escalada: nadie reparte lo que no tiene, ni en el rol que asigna ni
-    // en el que retira.
     if (
       !actorDominates(performer.permissions, role) ||
       !actorDominates(performer.permissions, previousRole)
@@ -112,11 +108,6 @@ export async function updateRole(req: Request, res: Response) {
       }
     }
 
-    // El cambio de rol y su registro se confirman juntos. Antes iban en dos
-    // escrituras seguidas, y como `writeAuditLog` se traga sus errores, una
-    // instancia desalojada entre las dos —algo que Cloud Functions hace de
-    // rutina— dejaba a alguien con permisos nuevos y sin una sola línea que lo
-    // dijera.
     const batch = admin.firestore().batch();
     batch.update(userRef, { role });
 
@@ -154,12 +145,6 @@ export async function updateRole(req: Request, res: Response) {
   }
 }
 
-/**
- * Suspende o reactiva una cuenta. La suspensión es la palanca de emergencia:
- * corta todos los permisos de golpe sin tener que deshacer rol y grants uno
- * a uno, y surte efecto en la siguiente petición porque el doc se lee en
- * cada una.
- */
 export async function updateStatus(req: Request, res: Response) {
   try {
     const uid = req.params.uid as string;
@@ -183,8 +168,6 @@ export async function updateStatus(req: Request, res: Response) {
       return;
     }
 
-    // Suspenderse a uno mismo solo consigue dejarte fuera; y si eres el
-    // último admin, deja la plataforma sin gobierno.
     if (uid === performer.uid) {
       res
         .status(400)
@@ -249,12 +232,6 @@ interface IncomingGrant {
   expiresAt?: unknown;
 }
 
-/**
- * Sustituye los permisos concedidos y revocados a una persona concreta.
- *
- * Es un reemplazo completo, no un parche: así la UI manda el estado que ve
- * y no hay que resolver conflictos entre añadidos y quitados concurrentes.
- */
 export async function updateGrants(req: Request, res: Response) {
   try {
     const uid = req.params.uid as string;
@@ -309,7 +286,6 @@ export async function updateGrants(req: Request, res: Response) {
         return;
       }
 
-      // La regla de no escalada, aplicada permiso a permiso.
       if (!canGrant(performer.permissions, raw.permission)) {
         res.status(403).json({
           success: false,
@@ -375,18 +351,6 @@ export async function updateGrants(req: Request, res: Response) {
       return;
     }
 
-    // Guarda de último admin, que este camino no tenía.
-    //
-    // `countActiveAdmins()` cuenta por rol y estado, así que un admin al que se
-    // le hayan revocado los permisos sigue contando como admin activo mientras
-    // no puede hacer nada. Degradar o suspender al último ya estaba cubierto;
-    // vaciarlo por revocaciones lo dejaba igual de inútil y sin que nada lo
-    // impidiera, y la plataforma se quedaba sin nadie capaz de repartir roles
-    // salvo entrando a mano por la consola de Firebase.
-    //
-    // Se mira el estado RESULTANTE y no la lista de revocaciones: es la misma
-    // función que decide los permisos en cada petición, así que no puede
-    // discrepar de ella.
     if (targetRole === "admin" && targetStatus !== "suspended") {
       const after = effectivePermissions({
         role: targetRole,

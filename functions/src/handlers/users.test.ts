@@ -1,21 +1,9 @@
 import { Request, Response } from "express";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// Almacén en memoria por ruta de documento; `where()` solo soporta la
-// consulta que usa el handler (role == X sobre `users`), que es cuanto hace
-// falta para ejercitar la protección del último admin.
 const docs = new Map<string, Record<string, unknown>>();
 const updates: { path: string; data: Record<string, unknown> }[] = [];
 
-/**
- * Entradas de auditoría realmente escritas en `audit_log`.
- *
- * Antes se recogían mockeando `../utils/audit`, lo que hacía imposible
- * comprobar lo único que de verdad importa aquí: que el registro y la mutación
- * se confirman en el MISMO batch. Con el escritor real corriendo contra este
- * almacén, un batch que no llegue a `commit()` no deja ni mutación ni entrada,
- * que es exactamente la garantía que se quiere.
- */
 function auditLogEntries(): Record<string, unknown>[] {
   return [...docs.entries()]
     .filter(([path]) => path.startsWith("audit_log/"))
@@ -41,11 +29,6 @@ function docRef(path: string) {
 
 type DocRef = ReturnType<typeof docRef>;
 
-/**
- * Batch que solo aplica sus operaciones al confirmar. Que nada toque el
- * almacén antes de `commit()` es la mitad del test: es lo que distingue un
- * batch de dos escrituras seguidas.
- */
 function batchMock() {
   const staged: (() => void)[] = [];
   const api = {
@@ -74,7 +57,6 @@ function batchMock() {
 
 function collectionRef(name: string) {
   return {
-    // Sin id para `newAuditRef()`, que deja que Firestore lo genere.
     doc: (id?: string) => docRef(`${name}/${id ?? `gen-${++generatedIds}`}`),
     where: (field: string, _op: string, value: unknown) => ({
       get: async () => ({
@@ -88,7 +70,10 @@ function collectionRef(name: string) {
       get: async () => ({
         docs: [...docs.entries()]
           .filter(([path]) => path.startsWith(`${name}/`))
-          .map(([, data]) => ({ data: () => data })),
+          .map(([path, data]) => ({
+            id: path.split("/").pop() as string,
+            data: () => data,
+          })),
       }),
     }),
   };
@@ -132,7 +117,6 @@ function buildRes(): ResMock {
   return res as ResMock;
 }
 
-/** Construye el req tal y como lo deja `requirePermission`. */
 function buildReq(
   actorRole: Role,
   targetUid: string,
@@ -163,6 +147,23 @@ function seed(uid: string, data: Record<string, unknown>) {
 beforeEach(() => {
   docs.clear();
   updates.length = 0;
+});
+
+describe("listUsers", () => {
+  it("identifica cada cuenta por el id del documento, no por el campo uid", async () => {
+    docs.set("users/impostor", {
+      uid: "victima",
+      email: "victima@example.com",
+      role: "member",
+    });
+    docs.set("users/sin-uid", { email: "b@example.com", role: "member" });
+
+    const res = buildRes();
+    await handler.listUsers(buildReq("admin", "", {}), res);
+
+    const users = res.__body?.data as { uid: string }[];
+    expect(users.map((u) => u.uid)).toEqual(["impostor", "sin-uid"]);
+  });
 });
 
 describe("updateRole — validación", () => {
@@ -296,7 +297,6 @@ describe("updateRole — no escalada", () => {
   it("un organizador con users:role:write no puede nombrar admin", async () => {
     seed("t1", { role: "member" });
     const req = buildReq("organizer", "t1", { role: "admin", reason: "x" });
-    // Se le concede el permiso de gestionar roles, pero no los del rol admin.
     (req as AuthenticatedRequest).user.permissions = new Set([
       ...effectivePermissions({ role: "organizer" }),
       "users:role:write",
@@ -336,8 +336,6 @@ describe("updateRole — último admin", () => {
   it("no deja degradar al único admin activo", async () => {
     seed("actor-1", { role: "admin" });
     seed("t1", { role: "admin", status: "suspended" });
-    // Solo `actor-1` cuenta como admin activo; degradarse a sí mismo ya está
-    // bloqueado, así que se prueba degradando al único activo desde otro actor.
     docs.clear();
     seed("solo-admin", { role: "admin" });
     const res = buildRes();
@@ -466,8 +464,6 @@ describe("updateGrants", () => {
 
   it("no deja conceder un permiso que el actor no tiene", async () => {
     seed("t1", { role: "member" });
-    // Un organizador al que se le concedió gestionar usuarios: puede repartir
-    // lo que posee, pero `audit:read` no está entre sus permisos.
     const req = buildReq("organizer", "t1", {
       grants: [{ permission: "audit:read", scope: "*" }],
       revocations: [],
@@ -499,8 +495,6 @@ describe("updateGrants", () => {
     expect(res.__body?.success).toBe(true);
   });
 
-  // Un permiso retirado al actor no puede repartirlo: si no, bastaría
-  // concedérselo a un tercero para recuperarlo por la puerta de atrás.
   it("una revocación del actor le impide conceder ese permiso", async () => {
     seed("t1", { role: "member" });
     const req = buildReq("admin", "t1", {
@@ -599,10 +593,6 @@ describe("updateGrants", () => {
   });
 });
 
-// Degradar o suspender al último admin ya estaba cubierto; vaciarlo por
-// revocaciones lo dejaba igual de inútil y no lo impedía nada. Y como
-// `countActiveAdmins()` cuenta por rol y estado, seguía contando como admin
-// activo mientras no podía hacer nada.
 describe("updateGrants — último admin", () => {
   it("no deja revocar la administración de usuarios al único admin", async () => {
     docs.clear();
@@ -651,8 +641,6 @@ describe("updateGrants — último admin", () => {
     expect(res.__status).toBe(400);
   });
 
-  // La guarda es específica: retirarle otra cosa al último admin no lo deja
-  // sin gobierno, así que no hay motivo para impedirlo.
   it("deja revocar un permiso que no sea el de administrar usuarios", async () => {
     docs.clear();
     seed("solo-admin", { role: "admin" });
@@ -668,8 +656,6 @@ describe("updateGrants — último admin", () => {
     expect(res.__body?.success).toBe(true);
   });
 
-  // Sobre un no-admin la guarda no aplica: el rol no otorga ese permiso, así
-  // que revocarlo no quita nada que nadie más pueda cubrir.
   it("no estorba al tocar los permisos de alguien que no es admin", async () => {
     docs.clear();
     seed("solo-admin", { role: "admin" });
