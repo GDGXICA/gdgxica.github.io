@@ -22,7 +22,7 @@
     "@astrojs/sitemap": "^3.4.1",
     "@fancyapps/ui": "^6.0.28",
     "@fontsource-variable/archivo": "^5.3.0",
-    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource/chakra-petch": "^5.3.0",
@@ -46,23 +46,23 @@
     "@eslint/js": "^10.0.1",
     "@firebase/rules-unit-testing": "^5.0.0",
     "@tailwindcss/typography": "^0.5.16",
-    "@testing-library/jest-dom": "^7.0.0",
+    "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.7",
     "@types/qrcode": "^1.5.6",
     "@types/three": "^0.187.0",
-    "@vitest/ui": "^4.1.5",
+    "@vitest/ui": "^5.1.1",
     "eslint": "^10.10.0",
     "eslint-plugin-astro": "^3.0.1",
-    "firebase-tools": "^15.30.0",
+    "firebase-tools": "^15.38.1",
     "husky": "^9.1.7",
-    "jsdom": "^30.0.1",
+    "jsdom": "^31.0.1",
     "lint-staged": "^17.0.7",
-    "prettier": "^3.9.9",
+    "prettier": "^3.10.2",
     "prettier-plugin-astro": "^0.14.1",
     "prettier-plugin-tailwindcss": "^0.8.0",
     "typescript-eslint": "^8.35.1",
-    "vitest": "^4.1.5"
+    "vitest": "^5.1.1"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,astro}": [
@@ -79,14 +79,14 @@
   },
   "pnpm": {
     "overrides": {
-      "devalue": "5.8.1",
-      "form-data": "4.0.6",
-      "js-yaml": "4.2.0",
-      "mdast-util-to-hast": "13.2.1",
-      "postcss": "8.5.10",
-      "undici": "7.28.0",
-      "vite": "8.0.16",
-      "websocket-driver": "0.7.5"
+      "devalue": "^5.9.4",
+      "form-data": "^4.0.7",
+      "js-yaml": "^4.3.3",
+      "mdast-util-to-hast": "^13.2.2",
+      "postcss": "^8.5.35",
+      "undici": "^7.30.5",
+      "vite": "^8.4.5",
+      "websocket-driver": "^0.8.3"
     }
   }
 }
