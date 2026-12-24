@@ -9,7 +9,7 @@ export const CONSENT_LINKS = {
   googlePrivacy: "https://policies.google.com/privacy",
   codeOfConduct:
     "https://www.google.com/events/policy/anti-harassmentpolicy.html",
-  gdgIcaPrivacy: "/privacy-policy",
+  gdgIcaPrivacy: "/privacy-policy/",
 } as const;
 
 export interface ConsentItem {

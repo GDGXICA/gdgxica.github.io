@@ -12,8 +12,6 @@ import { publicImageSize } from "@/utils/imageSize";
 
 const organizersCollection = await getCollection("organizers");
 const organizers = organizersCollection.map((entry) => entry.data);
-// Team members are hidden for now: only organizers are listed. Set this to
-// true to show the "Miembros del equipo" group again.
 const SHOW_TEAM_MEMBERS = false;
 const members = SHOW_TEAM_MEMBERS
   ? (await getCollection("members")).map((entry) => entry.data)
@@ -32,8 +30,6 @@ const impactStats = [
   { value: `${stats.totalSpeakers}+`, label: "speakers participantes" },
 ];
 
-// One photo of the community beside the page title: the first landscape shot in
-// the gallery, shown whole at its own ratio.
 const gallery = (await getCollection("gallery")).map((entry) => entry.data);
 const headPhoto =
   gallery
@@ -107,7 +103,6 @@ const metadata = {
               y que el talento local encuentre un espacio para crecer.
             </p>
           </div>
-          <!-- The span of the story, drawn as a survey dimension. -->
           <p class="story__span n-mono" aria-hidden="true">
             <span>2015</span>
             <span class="story__span-line"></span>
@@ -186,7 +181,7 @@ const metadata = {
       </p>
       <div class="cta-actions">
         <NButton href={links.forms.joinCommunity}>Únete a la comunidad</NButton>
-        <NButton variant="ghost" href="/volunteers">
+        <NButton variant="ghost" href="/volunteers/">
           Conoce el voluntariado
         </NButton>
       </div>
@@ -195,8 +190,6 @@ const metadata = {
 </Layout>
 
 <style>
-  /* ---- header photo ---- */
-  /* The community, framed with the survey's corner marks. */
   .head-photo {
     position: relative;
     margin: 0;
@@ -212,7 +205,6 @@ const metadata = {
     border-radius: calc(var(--radius) - 1px);
   }
 
-  /* ---- story ---- */
   .story {
     padding-block: var(--section-gap);
   }
@@ -238,7 +230,6 @@ const metadata = {
     margin: 0;
   }
 
-  /* The founding line leads, the rest follows at reading size. */
   .story__text p:first-child {
     color: var(--ink);
     font-size: var(--step-lead);
@@ -251,7 +242,6 @@ const metadata = {
     margin-top: 1.25em;
   }
 
-  /* 2015 |———————| hoy, in the survey's ochre. */
   .story__span {
     display: flex;
     max-width: 54ch;
@@ -269,7 +259,6 @@ const metadata = {
       no-repeat;
   }
 
-  /* ---- values ---- */
   .values {
     padding-block: var(--section-gap);
     border-block: 1px solid var(--line);
@@ -332,7 +321,6 @@ const metadata = {
     color: var(--muted);
   }
 
-  /* ---- team ---- */
   .team {
     padding-block: var(--section-gap);
     scroll-margin-top: 4rem;
@@ -360,7 +348,6 @@ const metadata = {
     margin-top: clamp(2.5rem, 1.5rem + 2.5vw, 4rem);
   }
 
-  /* The group's name and head count, over a fine rule. */
   .team__group-title {
     display: flex;
     align-items: baseline;
@@ -387,7 +374,6 @@ const metadata = {
     border-top: 1px solid var(--line);
   }
 
-  /* ---- closing ---- */
   .cta-actions {
     display: flex;
     flex-wrap: wrap;

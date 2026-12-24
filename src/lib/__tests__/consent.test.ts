@@ -10,9 +10,6 @@ import {
 
 describe("PRIVACY_POLICY_VERSION", () => {
   it("is a plain ISO date, the form the server enum stores", () => {
-    // functions/src/schemas/credentials.ts pins the accepted versions in
-    // KNOWN_POLICY_VERSIONS. Bumping this constant without adding the new
-    // value there rejects every submission, so keep the format identical.
     expect(PRIVACY_POLICY_VERSION).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   });
 });
@@ -45,8 +42,6 @@ describe("CONSENT_ITEMS", () => {
   });
 
   it("includes an age attestation", () => {
-    // DevFest attendees include students, and Ley 29733 constrains minors.
-    // This is the minimum defensible position.
     const age = CONSENT_ITEMS.find((c) => c.id === "consentAgeAttested");
     expect(age?.label).toMatch(/apoderado/i);
   });
@@ -54,13 +49,10 @@ describe("CONSENT_ITEMS", () => {
 
 describe("CONSENT_LINKS", () => {
   it("points the GDG Ica consent at our own policy page", () => {
-    expect(CONSENT_LINKS.gdgIcaPrivacy).toBe("/privacy-policy");
+    expect(CONSENT_LINKS.gdgIcaPrivacy).toBe("/privacy-policy/");
   });
 
   it("points at the real GDG documents, not a placeholder", () => {
-    // These are what the attendee accepts. Pointing them at a stand-in
-    // means storing a consent against the wrong document, which makes the
-    // whole consentAt / consentPolicyVersion record worthless as evidence.
     expect(CONSENT_LINKS.gdgEventTerms).toBe(
       "https://gdg.community.dev/participation-terms/"
     );
@@ -70,8 +62,6 @@ describe("CONSENT_LINKS", () => {
   });
 
   it("does not reuse one URL for two different consents", () => {
-    // They were briefly the same placeholder. Two checkboxes linking to
-    // one document reads as a copy-paste slip and weakens both.
     expect(CONSENT_LINKS.gdgEventTerms).not.toBe(CONSENT_LINKS.codeOfConduct);
   });
 
@@ -88,8 +78,6 @@ describe("CONSENT_LINKS", () => {
 
 describe("missingConsentMessage", () => {
   it("names the consent that is missing", () => {
-    // A z.literal(true) failure the attendee cannot trace back to a
-    // specific checkbox is a dead end.
     expect(missingConsentMessage("consentCodeOfConduct")).toContain(
       "Código de Conducta"
     );
@@ -108,8 +96,6 @@ describe("CONTACT_EMAIL", () => {
   });
 
   it("matches the address the terms page already publishes", () => {
-    // The policy and the terms must not send ARCO requests to two
-    // different inboxes; one of them would go unread.
     expect(CONTACT_EMAIL).toBe("aalvaropc@gmail.com");
   });
 });

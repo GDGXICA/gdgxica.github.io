@@ -80,7 +80,7 @@ describe("MuralUploadRoot", () => {
     ).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Cómo tratamos las fotos" })
-    ).toHaveAttribute("href", "/privacy-policy#fotos-del-mural");
+    ).toHaveAttribute("href", "/privacy-policy/#fotos-del-mural");
   });
 
   it("sube los archivos elegidos, de uno en uno", async () => {

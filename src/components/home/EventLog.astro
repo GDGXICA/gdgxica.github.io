@@ -28,16 +28,13 @@ export interface NextEvent {
 }
 
 interface Props {
-  /** The next event, pinned on the right. Null between seasons. */
   next: NextEvent | null;
-  /** Every other event, newest first. */
   rows: EventRow[];
   communityUrl: string;
 }
 
 const { next, rows, communityUrl } = Astro.props;
 
-// Grouped by year, like the pages of a logbook.
 const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
   (groups, row) => {
     const last = groups.at(-1);
@@ -53,7 +50,7 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
   <div class="n-container">
     <div class="n-section-head" data-reveal>
       <h2 id="log-title" class="n-head">Eventos de la comunidad</h2>
-      <a class="n-link" href="/events">Ver el calendario completo</a>
+      <a class="n-link" href="/events/">Ver el calendario completo</a>
     </div>
 
     <div class="log__body">
@@ -65,7 +62,7 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
               <ol class="log__list">
                 {group.rows.map((row) => (
                   <li>
-                    <a class="log__row" href={`/events/${row.slug}`}>
+                    <a class="log__row" href={`/events/${row.slug}/`}>
                       <span class="log__thumb">
                         <img
                           src={row.image}
@@ -119,7 +116,7 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
                 </div>
                 <a
                   class="next__plate"
-                  href={`/events/${next.slug}`}
+                  href={`/events/${next.slug}/`}
                   tabindex="-1"
                   aria-hidden="true"
                 >
@@ -154,7 +151,7 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
                   </div>
                 </dl>
                 <div class="next__actions">
-                  <NButton href={`/events/${next.slug}`}>
+                  <NButton href={`/events/${next.slug}/`}>
                     Ver detalles del evento
                   </NButton>
                   {next.registerFormLink && (
@@ -199,7 +196,6 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
     align-items: start;
   }
 
-  /* ---- the logbook ---- */
   .log__year + .log__year {
     margin-top: 2.25rem;
   }
@@ -324,7 +320,6 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
     transform: translateX(3px);
   }
 
-  /* ---- the next event, pinned ---- */
   .log__aside {
     position: sticky;
     top: 5.5rem;
@@ -363,7 +358,6 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
     color: var(--muted);
   }
 
-  /* The whole poster, never cropped, on a plate behind it. */
   .next__plate {
     position: relative;
     display: block;
@@ -434,7 +428,6 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
       grid-template-columns: 1fr;
     }
 
-    /* On narrower screens the next event leads, above the logbook. */
     .log__aside {
       position: static;
       order: -1;
@@ -467,7 +460,6 @@ const years = rows.reduce<{ year: string; rows: EventRow[] }[]>(
 </style>
 
 <script>
-  /** "Faltan 14 días" next to the badge, in the visitor's own time. */
   document.addEventListener("astro:page-load", () => {
     const el = document.querySelector<HTMLElement>("[data-next-countdown]");
     const iso = el?.dataset.nextCountdown;

@@ -7,12 +7,6 @@ import PageHeader from "@/components/night/PageHeader.astro";
 import { getCollection } from "astro:content";
 import { fetchLinks } from "@/loaders/transform-site-config";
 
-// Más recientes primero. El loader ya dejó fuera los borradores.
-//
-// `publishedAt` puede faltar en un post commiteado a mano, y `Date.parse` de
-// algo ilegible da NaN: un comparador que devuelve NaN deja el orden de todo
-// el vecindario a merced de la implementación de sort, no solo el del post sin
-// fecha. Con 0, los que no tienen fecha caen al final y de forma estable.
 const time = (iso: string) => {
   const ms = Date.parse(iso || "");
   return Number.isNaN(ms) ? 0 : ms;
@@ -22,7 +16,6 @@ const posts = (await getCollection("posts")).sort(
   (a, b) => time(b.data.publishedAt) - time(a.data.publishedAt)
 );
 
-// La más reciente va destacada; el resto, como lista de lectura.
 const [latest, ...earlier] = posts;
 
 const links = await fetchLinks();
@@ -83,7 +76,7 @@ const metadata = {
                 Estamos preparando las primeras. Mientras tanto, pásate por
                 nuestros eventos.
               </p>
-              <NButton variant="ghost" href="/events">
+              <NButton variant="ghost" href="/events/">
                 Ver eventos
               </NButton>
             </div>

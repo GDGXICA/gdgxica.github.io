@@ -1,16 +1,4 @@
 ---
-/**
- * An event on the /events page, in one of two forms.
- *
- * - `featured`: the next highlighted event as a survey panel. The poster on
- *   a plate beside a readout of date, hour, place and seats, with the two
- *   actions (event page, registration).
- * - default: a card in the catalogue. The whole card is one link (the title's
- *   link is stretched over it), so a screen reader meets one destination per
- *   event instead of three.
- *
- * Posters are never cropped: each sits whole on a plate at its own ratio.
- */
 import NButton from "@/components/night/NButton.astro";
 import Tag from "@/components/Tag.astro";
 import { getEventDates } from "@/utils/eventDates";
@@ -55,7 +43,7 @@ const {
   registerFormLink,
 } = Astro.props;
 
-const href = `/events/${slug}`;
+const href = `/events/${slug}/`;
 const poster = image || "/placeholder.svg";
 const size = publicImageSize(poster) ?? { width: 1280, height: 800 };
 
@@ -74,7 +62,6 @@ const seats =
       }
     : null;
 
-// The catalogue shows the first few topics; the search still matches all.
 const SHOWN_TAGS = 3;
 const shownTags = tags.slice(0, SHOWN_TAGS);
 const moreTags = tags.slice(SHOWN_TAGS);
@@ -261,7 +248,6 @@ const titleId = `event-${slug}`;
 }
 
 <style>
-  /* ---------- shared ---------- */
   .bar {
     height: 4px;
     overflow: hidden;
@@ -296,12 +282,10 @@ const titleId = `event-${slug}`;
     list-style: none;
   }
 
-  /* Flex items, so every chip sits on the same line box whatever its icon. */
   ul > li {
     display: flex;
   }
 
-  /* ---------- featured: the next event ---------- */
   .feature {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
@@ -309,7 +293,6 @@ const titleId = `event-${slug}`;
     padding: clamp(0.75rem, 0.5rem + 0.8vw, 1.25rem);
   }
 
-  /* The whole poster, never cropped, on a plate ruled like survey paper. */
   .feature__plate {
     position: relative;
     display: block;
@@ -473,7 +456,6 @@ const titleId = `event-${slug}`;
     }
   }
 
-  /* ---------- catalogue card ---------- */
   .card {
     position: relative;
     display: flex;
@@ -540,7 +522,6 @@ const titleId = `event-${slug}`;
     text-decoration: none;
   }
 
-  /* The title's link covers the card: one target, one name. */
   .card__link::after {
     position: absolute;
     inset: 0;
@@ -587,8 +568,6 @@ const titleId = `event-${slug}`;
     color: var(--ochre);
   }
 
-  /* Pushed to the foot, so the rule above the facts sits at the same height
-     in every card of a row, however long the title above it runs. */
   .card__facts {
     display: grid;
     grid-template-columns: max-content minmax(0, 1fr);
