@@ -1,15 +1,4 @@
 ---
-/**
- * A forum post in a list. Two shapes:
- *  - `featured`: the latest post, as a survey panel with its cover beside
- *    the copy.
- *  - `row`: every other post, as a row of the reading list (also used for
- *    "Sigue leyendo" under a post).
- *
- * Either way the title's link is the only link: it is stretched over the
- * whole card with `::after`, so the accessibility tree has one destination
- * per post instead of three that lead to the same place.
- */
 import { ArrowRight } from "@lucide/astro";
 import Tag from "./Tag.astro";
 import { dottedDate } from "@/utils/eventShort";
@@ -26,9 +15,7 @@ interface Props {
   publishedLabel: string;
   readingMinutes: number;
   variant?: "featured" | "row";
-  /** Heading level of the title, to fit the page's outline. */
   level?: 2 | 3;
-  /** The featured card sits near the fold: its cover loads eagerly. */
   eager?: boolean;
 }
 
@@ -48,9 +35,8 @@ const {
 } = Astro.props;
 
 const Heading = level === 2 ? "h2" : "h3";
-const href = `/foro/${slug}`;
+const href = `/foro/${slug}/`;
 const featured = variant === "featured";
-// A post committed by hand may lack a date; Intl would throw on it.
 const date = Number.isNaN(Date.parse(publishedAt || ""))
   ? ""
   : dottedDate(publishedAt);
@@ -152,7 +138,6 @@ const loading = eager ? "eager" : "lazy";
 </article>
 
 <style>
-  /* The card is the positioning context of the stretched link. */
   .pc {
     position: relative;
     color: var(--ink);
@@ -170,7 +155,6 @@ const loading = eager ? "eager" : "lazy";
     content: "";
   }
 
-  /* Focus rings the whole card, which is what the link covers. */
   @supports selector(:has(*)) {
     .pc:has(.pc__link:focus-visible) {
       outline: 2px solid var(--ochre);
@@ -182,7 +166,6 @@ const loading = eager ? "eager" : "lazy";
     }
   }
 
-  /* Covers are shown whole, never cropped to the card's shape. */
   .pc__plate {
     display: grid;
     overflow: hidden;
@@ -263,7 +246,6 @@ const loading = eager ? "eager" : "lazy";
     list-style: none;
   }
 
-  /* ---- featured: the latest post ---- */
   .pc--featured {
     display: grid;
     grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
@@ -277,8 +259,6 @@ const loading = eager ? "eager" : "lazy";
     background: var(--surface-2);
   }
 
-  /* The latest post's cover keeps its own shape; only a very tall one is
-     held down, and then shown whole on the plate. */
   .pc--featured .pc__plate:not(.pc__plate--glyph) {
     aspect-ratio: auto;
   }
@@ -331,7 +311,6 @@ const loading = eager ? "eager" : "lazy";
     transform: translateX(4px);
   }
 
-  /* ---- row: the reading list ---- */
   .pc--row {
     display: grid;
     grid-template-columns: clamp(9rem, 6rem + 8vw, 14rem) minmax(0, 1fr) 2.5rem;

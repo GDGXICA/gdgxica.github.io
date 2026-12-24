@@ -18,7 +18,7 @@ const { event } = Astro.props;
 <Layout
   title={`Fotos · ${event.data.name}`}
   description={`Las fotos que compartió la comunidad en ${event.data.name}.`}
-  url={`https://gdgica.com/events/${event.id}/fotos`}
+  url={`https://gdgica.com/events/${event.id}/fotos/`}
 >
   <main>
     <PageHeader
@@ -27,7 +27,7 @@ const { event } = Astro.props;
       lead="Las subieron los asistentes durante el evento y pasaron por revisión. Si sale alguna tuya y prefieres que no esté, escríbenos y la quitamos."
     >
       <div slot="strip" class="n-container fotos__strip">
-        <a class="fotos__back n-link" href={`/events/${event.id}`}>
+        <a class="fotos__back n-link" href={`/events/${event.id}/`}>
           <ArrowLeft size={16} stroke-width={2} aria-hidden="true" />
           {event.data.name}
         </a>
@@ -65,14 +65,10 @@ const { event } = Astro.props;
     padding-block: clamp(2rem, 1.25rem + 3vw, 3.5rem) var(--section-gap);
   }
 
-  /* "Ver más fotos" while the next page loads. */
   .fotos__wall :global(.nb:disabled) {
     cursor: progress;
   }
 
-  /* Fancybox opens over the page; put its backdrop on the night ground.
-     The extra `body` outranks the library's own stylesheet, which loads
-     later. */
   :global(body .fancybox__container) {
     --fancybox-backdrop-bg: rgb(7 11 22 / 0.96);
   }

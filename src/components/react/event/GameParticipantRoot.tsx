@@ -114,8 +114,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
     };
   }, [slug]);
 
-  // Bingo and WordCloud write directly to Firestore (which requires Firebase
-  // Auth rules). Upgrade transparently only when opening those game types.
   useEffect(() => {
     if (
       !instance ||
@@ -140,8 +138,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
     };
   }, [instance?.type, uid]);
 
-  // Prefetch the active game's lazy chunk while the user enters their alias
-  // or while /join is in flight so rendering after join has 0ms chunk stall.
   useEffect(() => {
     if (!instance?.type) return;
     if (instance.type === "poll") void import("./PollOverlay");
@@ -193,7 +189,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
     [slug, gameId]
   );
 
-  // Auto-join only when the selected instance is live (never force-join closed games).
   useEffect(() => {
     if (
       !instance ||
@@ -268,7 +263,7 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
             )}
             {!gameId && (
               <a
-                href={`/events/${slug}`}
+                href={`/events/${slug}/`}
                 className="inline-flex min-h-11 touch-manipulation items-center gap-1.5 text-sm font-medium text-(--muted) no-underline transition-colors hover:text-(--ink)"
               >
                 <ArrowLeftIcon size={15} className="text-(--ochre)" />
@@ -284,7 +279,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
           gameId ? "pt-3.5" : "pt-5"
         }`}
       >
-        {/* Game Lobby */}
         {!gameId && (
           <section aria-labelledby="games-heading">
             <p className="n-mono m-0 text-xs font-semibold tracking-[0.18em] text-(--ochre) uppercase">
@@ -383,7 +377,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
           </section>
         )}
 
-        {/* Loading selected game */}
         {gameId && (loading || !authReady) && (
           <p
             className="flex items-center justify-center gap-3 py-20 text-center text-(--muted)"
@@ -397,7 +390,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
           </p>
         )}
 
-        {/* Scheduled / Not found */}
         {gameId && !loading && !instance && (
           <section className="rounded-2xl border border-dashed border-(--line-strong) bg-(--surface-1)/50 px-6 py-14 text-center">
             <h2 className="m-0 font-(family-name:--font-display) text-2xl font-bold text-(--ink) sm:text-3xl">
@@ -417,7 +409,6 @@ export function GameParticipantRoot({ slug, eventName }: Props) {
           </section>
         )}
 
-        {/* Live but not joined yet */}
         {gameId && instance && !isClosed && uid && joinedId !== gameId && (
           <section className="n-panel px-6 py-10 text-center sm:py-14">
             <span

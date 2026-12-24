@@ -20,7 +20,7 @@ const metadata = {
   title: `Créditos de Google Cloud · ${event.data.name}`,
   description: `Acceso horario a los créditos de Google Cloud Platform y guía paso a paso de activación para ${event.data.name}.`,
   image: event.data.image ? `https://gdgica.com${event.data.image}` : "",
-  url: `https://gdgica.com/events/${event.id}/creditos`,
+  url: `https://gdgica.com/events/${event.id}/creditos/`,
   noindex: true,
 };
 ---
@@ -33,7 +33,7 @@ const metadata = {
       lead="Canjea tus créditos de GCP para los talleres del evento y sigue la guía paso a paso para activar tu cuenta de facturación."
     >
       <div slot="strip" class="n-container gcp-credits__strip">
-        <a class="gcp-credits__back n-link" href={`/events/${event.id}`}>
+        <a class="gcp-credits__back n-link" href={`/events/${event.id}/`}>
           <ArrowLeft size={16} stroke-width={2} aria-hidden="true" />
           Volver a {event.data.name}
         </a>
