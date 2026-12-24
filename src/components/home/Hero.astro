@@ -17,7 +17,6 @@ interface HeroEvent {
 }
 
 interface Props {
-  /** The next highlighted event, or null between seasons. */
   event: HeroEvent | null;
   communityUrl: string;
   stats: {
@@ -69,19 +68,17 @@ const path = colibriPath();
   </div>
 
   <div class="n-container hero__inner">
-    <!-- The name, traced like a geoglyph, over a dimension line. -->
     <div class="hero__intro">
       <div class="hero__mark">
         <h1 id="hero-title" class="hero__title">
           <span class="sr-only">GDG Ica</span>
           <svg
             class="hero__trace"
-            viewBox="0 0 330 100"
+            viewBox="-2 1.2 362.1 85.8"
             aria-hidden="true"
             data-title-trace
           >
             <defs>
-              <!-- Lit from above, like the geoglyph in the scene. -->
               <linearGradient id="hero-title-light" x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0" stop-color="#fff1cf"></stop>
                 <stop offset="0.45" stop-color="#e8c47e"></stop>
@@ -91,7 +88,6 @@ const path = colibriPath();
             <text x="0" y="84">GDG Ica</text>
           </svg>
         </h1>
-        <!-- A dimension line under the name, as on a survey drawing. -->
         <p class="hero__dim n-mono" aria-hidden="true">
           <span>Google Developer Group · Ica, Perú</span>
         </p>
@@ -101,8 +97,6 @@ const path = colibriPath();
       </p>
     </div>
 
-    <!-- The empty box the geoglyph sits in. The WebGL scene centres on it;
-         without WebGL it holds the same figure, drawn on a tilted plane. -->
     <div class="hero__stage" data-scene-anchor aria-hidden="true">
       <div class="hero__plateau">
         <svg viewBox={colibriViewBox(14)}>
@@ -180,7 +174,7 @@ const path = colibriPath();
             {event.registerFormLink && (
               <NButton href={event.registerFormLink}>Regístrate gratis</NButton>
             )}
-            <NButton variant="ghost" href={`/events/${event.slug}`}>
+            <NButton variant="ghost" href={`/events/${event.slug}/`}>
               Agenda y speakers
             </NButton>
           </div>
@@ -198,7 +192,7 @@ const path = colibriPath();
           </p>
           <div class="readout__actions">
             <NButton href={communityUrl}>Únete a la comunidad</NButton>
-            <NButton variant="ghost" href="/events">
+            <NButton variant="ghost" href="/events/">
               Ver eventos pasados
             </NButton>
           </div>
@@ -270,8 +264,6 @@ const path = colibriPath();
     opacity: 1;
   }
 
-  /* A veil of night behind the copy column, so neither the survey grid
-     nor the Huacachina contours run through the title and the lead. */
   .hero__scene::after {
     position: absolute;
     inset: 0;
@@ -306,8 +298,6 @@ const path = colibriPath();
     max-width: 42rem;
   }
 
-  /* The name, scanned in from the left on arrival, with a dimension line
-     the width of the word underneath. */
   .hero__mark {
     position: relative;
     width: max-content;
@@ -319,24 +309,19 @@ const path = colibriPath();
     line-height: 0;
   }
 
-  /* The name is traced first as an ochre outline, the way the geoglyphs
-     were drawn, and then filled. */
   .hero__trace {
     display: block;
-    width: calc(var(--step-display) * 3.3);
+    width: calc(var(--step-display) * 3.62);
     max-width: 100%;
     height: auto;
     overflow: visible;
-  }
-
-  .hero__trace {
-    filter: drop-shadow(0 0 0 rgb(212 173 98 / 0));
-    animation: title-glow 900ms 1650ms ease forwards;
+    filter: drop-shadow(0 0 3px rgb(255 214 140 / 0.45))
+      drop-shadow(0 0 22px rgb(212 173 98 / 0.4));
+    animation: title-glow 900ms 1650ms ease backwards;
   }
 
   .hero__trace text {
-    fill: url(#hero-title-light);
-    fill-opacity: 0;
+    fill: url(#hero-title-light) #e8c47e;
     font-family: var(--font-display);
     font-size: 100px;
     font-weight: 700;
@@ -344,12 +329,10 @@ const path = colibriPath();
     paint-order: stroke;
     stroke: #ffe2a6;
     stroke-dasharray: 520;
-    stroke-dashoffset: 520;
     stroke-linejoin: round;
+    stroke-opacity: 0.6;
     stroke-width: 1.6px;
-    animation:
-      title-trace 1900ms 150ms cubic-bezier(0.45, 0, 0.2, 1) forwards,
-      title-fill 700ms 1650ms ease forwards;
+    animation: title-trace 1900ms 150ms cubic-bezier(0.45, 0, 0.2, 1) backwards;
   }
 
   .hero__dim {
@@ -382,23 +365,16 @@ const path = colibriPath();
   }
 
   @keyframes title-trace {
-    to {
-      stroke-dashoffset: 0;
+    from {
+      stroke-dashoffset: 520;
+      stroke-opacity: 1;
     }
   }
 
-  @keyframes title-fill {
-    to {
-      fill-opacity: 1;
-      stroke-opacity: 0.6;
-    }
-  }
-
-  /* The lit line's halo: a tight core and a wide, soft glow. */
   @keyframes title-glow {
-    to {
-      filter: drop-shadow(0 0 3px rgb(255 214 140 / 0.45))
-        drop-shadow(0 0 22px rgb(212 173 98 / 0.4));
+    from {
+      filter: drop-shadow(0 0 0 rgb(255 214 140 / 0))
+        drop-shadow(0 0 0 rgb(212 173 98 / 0));
     }
   }
 
@@ -409,7 +385,6 @@ const path = colibriPath();
     animation: hero-rise 900ms 80ms var(--ease-out) both;
   }
 
-  /* The geoglyph's box: right of the panel on wide screens. */
   .hero__stage {
     position: absolute;
     top: 18%;
@@ -423,7 +398,7 @@ const path = colibriPath();
     position: absolute;
     inset: 0;
     perspective: 700px;
-    transition: opacity 1400ms ease;
+    transition: opacity 400ms ease;
   }
 
   .hero:has(.hero__scene.is-live) .hero__plateau {
@@ -437,7 +412,6 @@ const path = colibriPath();
     transform-origin: 50% 60%;
   }
 
-  /* ---- the readout panel ---- */
   .readout {
     grid-column: 1;
     align-self: end;
@@ -537,8 +511,6 @@ const path = colibriPath();
     margin-top: 1.4rem;
   }
 
-  /* Each button keeps the width of its label: side by side when both fit,
-     one under the other when they do not, never cut off. */
   .readout__actions :global(.nb) {
     flex: 1 1 auto;
     white-space: nowrap;
@@ -555,8 +527,6 @@ const path = colibriPath();
     gap: 0.6rem;
   }
 
-  /* Which site the survey shows. The scene opens on Huacachina and the two
-     take turns every 30 s; this lets the visitor jump to the other. */
   .hero__switch {
     display: inline-flex;
     padding: 3px;
@@ -600,7 +570,6 @@ const path = colibriPath();
     color: var(--muted);
   }
 
-  /* ---- instrument strip at the foot of the hero ---- */
   .hero__instruments {
     margin: 0;
     border-top: 1px solid var(--line);
@@ -658,7 +627,6 @@ const path = colibriPath();
       padding-top: 2.25rem;
     }
 
-    /* On a phone the copy sits above the scene's band: veil the top. */
     .hero__scene::after {
       background: linear-gradient(
         180deg,
@@ -668,7 +636,6 @@ const path = colibriPath();
       );
     }
 
-    /* On a phone the geoglyph gets its own band between copy and panel. */
     .hero__stage {
       position: relative;
       inset: auto;
@@ -696,8 +663,6 @@ const path = colibriPath();
       gap: 0.1rem;
     }
 
-    /* Two by two: the left column has no rule, the second row has one
-       on top. Written as "div + div" so it outranks the wide rule. */
     .hero__instruments-row > div + div:nth-child(odd) {
       padding-left: 0;
       border-left: 0;
@@ -727,16 +692,8 @@ const path = colibriPath();
       animation-name: hero-fade;
     }
 
+    .hero__trace,
     .hero__trace text {
-      fill-opacity: 1;
-      stroke-dashoffset: 0;
-      stroke-opacity: 0.6;
-      animation: none;
-    }
-
-    .hero__trace {
-      filter: drop-shadow(0 0 3px rgb(255 214 140 / 0.45))
-        drop-shadow(0 0 22px rgb(212 173 98 / 0.4));
       animation: none;
     }
 
@@ -758,8 +715,9 @@ const path = colibriPath();
   let scene: SceneController | null = null;
   let cycleTimer: number | null = null;
 
-  /** How long each site stays on screen before the hero switches. */
   const CYCLE_MS = 30_000;
+  const TITLE_WAIT_MS = 3000;
+  const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
   const OTHER: Record<SceneVariant, SceneVariant> = {
     huacachina: "colibri",
     colibri: "huacachina",
@@ -770,6 +728,9 @@ const path = colibriPath();
     huacachina: "Oasis de Huacachina, Ica · 14°05′ S 75°46′ O",
   };
 
+  const wait = (ms: number) =>
+    new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+
   function canUseWebGL(): boolean {
     const connection = (
       navigator as Navigator & { connection?: { saveData?: boolean } }
@@ -777,10 +738,30 @@ const path = colibriPath();
     if (connection?.saveData) return false;
     try {
       const probe = document.createElement("canvas");
-      return Boolean(probe.getContext("webgl2") || probe.getContext("webgl"));
+      const options = { failIfMajorPerformanceCaveat: true };
+      const gl =
+        probe.getContext("webgl2", options) ??
+        probe.getContext("webgl", options);
+      if (!gl) return false;
+      const info = gl.getExtension("WEBGL_debug_renderer_info");
+      const renderer = [
+        gl.getParameter(gl.RENDERER),
+        info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : "",
+      ].join(" ");
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+      return !SOFTWARE_RENDERER.test(renderer);
     } catch {
       return false;
     }
+  }
+
+  function titleSettled(hero: HTMLElement): Promise<unknown> {
+    const title = hero.querySelector("[data-title-trace]");
+    const running = title?.getAnimations({ subtree: true }) ?? [];
+    return Promise.race([
+      Promise.allSettled(running.map((animation) => animation.finished)),
+      wait(TITLE_WAIT_MS),
+    ]);
   }
 
   function startScene(hero: HTMLElement) {
@@ -789,10 +770,9 @@ const path = colibriPath();
     const anchor = hero.querySelector<HTMLElement>("[data-scene-anchor]");
     const toggle = hero.querySelector<HTMLElement>("[data-scene-switch]");
     const caption = hero.querySelector<HTMLElement>("[data-scene-caption]");
-    if (!holder || !canvas || !canUseWebGL()) return;
+    if (!holder || !canvas) return;
 
-    // Every visit opens on Huacachina, then the two sites take turns.
-    let variant: SceneVariant = "huacachina";
+    let variant: SceneVariant = "colibri";
     const buttons = [
       ...(toggle?.querySelectorAll<HTMLButtonElement>("[data-variant]") ?? []),
     ];
@@ -807,6 +787,51 @@ const path = colibriPath();
     };
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let cycling = !still;
+    let swaps = 0;
+
+    const stop = () => {
+      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
+      cycleTimer = null;
+      scene?.dispose();
+      scene = null;
+    };
+
+    const onScreen = () => {
+      const box = hero.getBoundingClientRect();
+      return box.bottom > 0 && box.top < window.innerHeight;
+    };
+
+    const show = (next: SceneVariant) => {
+      const active = scene;
+      if (!active || next === variant) return;
+      const previous = variant;
+      const turn = ++swaps;
+      variant = next;
+      reflect();
+      holder.classList.add("is-swapping");
+      wait(still ? 0 : 320)
+        .then(() => active.setVariant(next))
+        .catch(() => {
+          if (turn !== swaps || scene !== active) return;
+          variant = previous;
+          reflect();
+        })
+        .then(() => {
+          if (turn === swaps) holder.classList.remove("is-swapping");
+        });
+    };
+
+    const schedule = () => {
+      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
+      cycleTimer = null;
+      if (!cycling) return;
+      cycleTimer = window.setTimeout(() => {
+        if (!document.hidden && onScreen()) show(OTHER[variant]);
+        schedule();
+      }, CYCLE_MS);
+    };
+
     const load = () =>
       import("@/scripts/desert-scene")
         .then(({ mountDesertScene }) => {
@@ -821,36 +846,20 @@ const path = colibriPath();
               toggle?.removeAttribute("hidden");
               schedule();
             },
+            onFrozen: () => {
+              cycling = false;
+              schedule();
+            },
+            onLost: () => {
+              stop();
+              holder.classList.remove("is-live", "is-swapping");
+              toggle?.setAttribute("hidden", "");
+              variant = "colibri";
+              reflect();
+            },
           });
         })
-        .catch(() => {
-          // The drawn plateau stays: the page is complete without WebGL.
-        });
-
-    const show = (next: SceneVariant) => {
-      if (!scene || next === variant) return;
-      variant = next;
-      reflect();
-      // A short fade hides the swap of one landscape for the other.
-      holder.classList.add("is-swapping");
-      window.setTimeout(
-        () => {
-          scene?.setVariant(next);
-          holder.classList.remove("is-swapping");
-        },
-        still ? 0 : 320
-      );
-    };
-
-    // Switch to the other site every 30 s, in a loop. A switch by hand
-    // restarts the count, and a hidden tab waits rather than switching.
-    const schedule = () => {
-      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-      cycleTimer = window.setTimeout(() => {
-        if (!document.hidden) show(OTHER[variant]);
-        schedule();
-      }, CYCLE_MS);
-    };
+        .catch(() => undefined);
 
     buttons.forEach((button) => {
       button.onclick = () => {
@@ -859,14 +868,16 @@ const path = colibriPath();
       };
     });
 
-    if ("requestIdleCallback" in window) {
-      window.requestIdleCallback(load, { timeout: 1500 });
-    } else {
-      setTimeout(load, 300);
-    }
+    titleSettled(hero).then(() => {
+      if (!canvas.isConnected || !canUseWebGL()) return;
+      if ("requestIdleCallback" in window) {
+        window.requestIdleCallback(load, { timeout: 1500 });
+      } else {
+        setTimeout(load, 300);
+      }
+    });
   }
 
-  /** "Faltan 14 días" from the event's start, in the visitor's own time. */
   function countdown(hero: HTMLElement) {
     const el = hero.querySelector<HTMLElement>("[data-countdown]");
     const iso = el?.dataset.countdown;
@@ -880,7 +891,6 @@ const path = colibriPath();
     else if (days === 0) el.textContent = "Es hoy";
   }
 
-  /** Fit the traced title's viewBox to its glyphs once the font is in. */
   function fitTitle(hero: HTMLElement) {
     const svg = hero.querySelector<SVGSVGElement>("[data-title-trace]");
     const text = svg?.querySelector("text");
@@ -888,10 +898,7 @@ const path = colibriPath();
     document.fonts.ready.then(() => {
       const box = text.getBBox();
       if (!box.width) return;
-      // Down to the baseline only: "GDG Ica" has no descenders, and the
-      // font's descent would leave a gap above the dimension line.
       const baseline = Number(text.getAttribute("y")) || 84;
-      // and from the cap line, not the font's ascent above it
       const top = box.y + (baseline - box.y) * 0.16;
       svg.setAttribute(
         "viewBox",

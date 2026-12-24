@@ -1,20 +1,3 @@
-// The hero's WebGL picture: an aerial survey of one of two sites in Ica, at
-// night, seen low over the ground with the horizon and the sky in frame.
-//
-// - "colibri": the Nazca pampa, flat and gridded, with the hummingbird
-//   geoglyph traced on it in ochre and light running along the line.
-// - "huacachina": the oasis, its dunes drawn as topographic contour lines
-//   round the lagoon, whose shore glows the same way.
-//
-// The hero opens on Huacachina, alternates with the hummingbird every 30 s
-// and lets the visitor switch. Both
-// are only fully legible from the air, so as the hero scrolls away the
-// camera lifts from the grazing view towards the zenith.
-//
-// Loaded with a dynamic import from the hero only when WebGL is worth it
-// (see Hero.astro), so `three` never reaches the critical path. Every
-// resource created here is released by the controller's dispose().
-
 import {
   AdditiveBlending,
   BackSide,
@@ -55,39 +38,33 @@ import { COLIBRI_POINTS } from "@/lib/colibri";
 export type SceneVariant = "colibri" | "huacachina";
 
 export interface SceneController {
-  setVariant: (variant: SceneVariant) => void;
+  setVariant: (variant: SceneVariant) => Promise<void>;
   dispose: () => void;
 }
 
 interface Options {
-  /** Render one still frame and stop: prefers-reduced-motion. */
   still: boolean;
-  /** Called once the first frame is on screen, to swap out the fallback. */
   onReady: () => void;
-  /** The empty box in the layout the subject should sit in. */
+  onLost: () => void;
+  onFrozen: () => void;
   anchor?: HTMLElement | null;
   variant: SceneVariant;
 }
 
+const SLOW_FRAME_MS = 38;
+
+const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 const NIGHT = new Color("#070b16");
 const OCHRE = new Color("#d4ad62");
 const SHORE = new Color("#e9dcc0");
-/** The current along a line: sand-white light, not a second palette. */
 const PULSE = new Color("#fff1d2");
 
-/** How each site is framed: its size on screen and the camera's pitch. */
-/**
- * How each site is framed: how much of it must fit the layout's empty box,
- * the camera's pitch, and how far the camera may close in on a large screen.
- */
 const FRAMING: Record<
   SceneVariant,
   { extent: number; elevation: number; maxZoom: number }
 > = {
-  // Low enough for the horizon and the relief, high enough to read the bird.
   colibri: { extent: 110, elevation: 22, maxZoom: 1 },
-  // Framed on the lagoon and its palms, as if standing on the near dune;
-  // the ring of dunes runs out past the edges, the far crests on the sky.
   huacachina: { extent: 128, elevation: 24, maxZoom: 2 },
 };
 
@@ -96,13 +73,8 @@ const smooth = (edge0: number, edge1: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
-/* ------------------------------------------------------------------ */
-/* Shared pieces                                                       */
-/* ------------------------------------------------------------------ */
-
 function buildStars(count: number): Points {
   const positions: number[] = [];
-  // Deterministic, so the sky does not reshuffle between visits.
   let seed = 7;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -134,7 +106,6 @@ function buildStars(count: number): Points {
   );
 }
 
-/** A glowing closed line with light travelling along it. */
 function glowingLine(
   points: Vector3[],
   base: Color,
@@ -196,11 +167,6 @@ function glowingLine(
   return group;
 }
 
-/* ------------------------------------------------------------------ */
-/* The Nazca pampa                                                     */
-/* ------------------------------------------------------------------ */
-
-/** Dunes all round, flattening into the pampa the figure is drawn on. */
 function pampaHeight(x: number, z: number): number {
   const dunes =
     4.2 * Math.sin(x * 0.04 + z * 0.018) +
@@ -209,13 +175,15 @@ function pampaHeight(x: number, z: number): number {
   return dunes * smooth(52, 97, Math.hypot(x, z)) - 0.4;
 }
 
-function buildPampa(time: { value: number }, small: boolean): Site {
+async function buildPampa(
+  time: { value: number },
+  small: boolean,
+  step: () => Promise<void>
+): Promise<Site> {
   const group = new Group();
   const size = 420;
   const half = size / 2;
 
-  // Survey points. On phones the camera is zoomed far out, which would blow
-  // the nearest points up into squares, so there they keep a fixed size.
   const steps = small ? 120 : 190;
   const points: number[] = [];
   for (let i = 0; i <= steps; i++) {
@@ -243,8 +211,8 @@ function buildPampa(time: { value: number }, small: boolean): Site {
       })
     )
   );
+  await step();
 
-  // A survey grid draped over the relief, so the eye reads depth.
   const spacing = 10;
   const sample = small ? 4 : 2.5;
   const lines: number[] = [];
@@ -269,9 +237,8 @@ function buildPampa(time: { value: number }, small: boolean): Site {
       })
     )
   );
+  await step();
 
-  // The geoglyph, in the reference's orientation: beak up and to the left,
-  // which on the ground means far and to the left.
   group.add(
     glowingLine(
       COLIBRI_POINTS.map(([x, y]) => new Vector3(x, 0.2, -y)),
@@ -284,20 +251,6 @@ function buildPampa(time: { value: number }, small: boolean): Site {
   return { group };
 }
 
-/* ------------------------------------------------------------------ */
-/* The Huacachina oasis                                                */
-/* ------------------------------------------------------------------ */
-
-/**
- * A lagoon in a bowl of dunes: flat water and shore in the middle, a ring of
- * dunes highest to the west and south, rippled crests, and rolling sand
- * beyond. The bowl is a little longer north–south, like the real one.
- */
-/**
- * One ring of dunes round a point: a crest line that wanders round the
- * ring, a long concave climb from the inside up to a sharp crest, and a
- * steeper slip face falling away outside. `floor` is where the climb starts.
- */
 function duneRing(
   r: number,
   floor: number,
@@ -313,11 +266,6 @@ function duneRing(
   return height * Math.pow(fall, 1.5);
 }
 
-/**
- * The oasis: a lagoon on a flat floor, ringed all the way round by dunes
- * with sharp, wandering crests, peaks and saddles, and a lower ring of dunes
- * beyond on the horizon.
- */
 function oasisHeight(x: number, z: number): number {
   const r = Math.hypot(x, z * 0.82);
   const a = Math.atan2(z, x);
@@ -327,7 +275,6 @@ function oasisHeight(x: number, z: number): number {
   const crest2 = 236 + 22 * Math.sin(4 * a + 1.1) + 9 * Math.sin(9 * a);
   const peak2 = 24 + 8 * Math.sin(3 * a + 2.4);
   const outer = duneRing(r, crest + 18, crest2, peak2);
-  // small undulations on the slopes, none on the floor round the water
   const slopes = smooth(62, 100, r);
   const ripples =
     slopes *
@@ -337,16 +284,11 @@ function oasisHeight(x: number, z: number): number {
   return Math.max(inner, outer) + ripples - 0.4;
 }
 
-/**
- * Contour lines of a height field, by marching squares: for each level, a
- * segment through every grid cell the level crosses.
- */
-function contours(
+function heightGrid(
   height: (x: number, z: number) => number,
   size: number,
-  steps: number,
-  levels: number[]
-): number[] {
+  steps: number
+): number[][] {
   const half = size / 2;
   const cell = size / steps;
   const h: number[][] = [];
@@ -356,12 +298,22 @@ function contours(
       h[i][j] = height(-half + i * cell, -half + j * cell);
     }
   }
-  const out: number[] = [];
+  return h;
+}
+
+function contours(
+  h: number[][],
+  size: number,
+  steps: number,
+  levels: number[],
+  out: number[]
+): void {
+  const half = size / 2;
+  const cell = size / steps;
   const lift = 0.06;
   for (const level of levels) {
     for (let i = 0; i < steps; i++) {
       for (let j = 0; j < steps; j++) {
-        // corners: a (i,j) b (i+1,j) c (i+1,j+1) d (i,j+1)
         const va = h[i][j] - level;
         const vb = h[i + 1][j] - level;
         const vc = h[i + 1][j + 1] - level;
@@ -386,7 +338,6 @@ function contours(
         edge(vb, vc, [x0 + cell, z0], [x0 + cell, z0 + cell]);
         edge(vc, vd, [x0 + cell, z0 + cell], [x0, z0 + cell]);
         edge(vd, va, [x0, z0 + cell], [x0, z0]);
-        // two crossings make a segment; four (a saddle) make two
         for (let k = 0; k + 1 < crossings.length; k += 2) {
           out.push(crossings[k][0], level + lift, crossings[k][1]);
           out.push(crossings[k + 1][0], level + lift, crossings[k + 1][1]);
@@ -394,13 +345,10 @@ function contours(
       }
     }
   }
-  return out;
 }
 
-/** Drawn larger than life so the lagoon reads at the hero's scale. */
 const LAGOON_SCALE = 3.2;
 
-/** The lagoon's shore: long and a little bent, wider at the north. */
 const LAGOON: readonly [number, number][] = [
   [-1, -19],
   [3.5, -17.5],
@@ -420,13 +368,11 @@ const LAGOON: readonly [number, number][] = [
   [-4.5, -16],
 ];
 
-/** A site's geometry, plus whatever moves in it frame by frame. */
 interface Site {
   group: Group;
   update?: (seconds: number) => void;
 }
 
-/** A soft round dot, so point lights are not drawn as squares. */
 function dotTexture(): CanvasTexture {
   const size = 64;
   const canvas = document.createElement("canvas");
@@ -455,14 +401,12 @@ function seeded(seed: number) {
   };
 }
 
-/** Collects line segments into one geometry, for one draw call. */
 function lineSet() {
   const out: number[] = [];
   return {
     add(a: Vector3, b: Vector3) {
       out.push(a.x, a.y, a.z, b.x, b.y, b.z);
     },
-    /** A polyline through f(0)…f(1) in `steps` pieces. */
     curve(f: (t: number) => Vector3, steps: number) {
       let prev = f(0);
       for (let i = 1; i <= steps; i++) {
@@ -487,13 +431,6 @@ function lineSet() {
   };
 }
 
-/**
- * Date palms round the water, in the survey's line art: a leaning trunk
- * with thickness and the rings its old leaf bases leave, and a crown of
- * pinnate fronds, each a curved midrib with leaflets hanging off both
- * sides, the young ones pointing up. Larger than life, like the lagoon, so
- * they read from the air. Trunks and crowns are one geometry each.
- */
 function buildPalms(count: number): Group {
   const rand = seeded(23);
   const trunks = lineSet();
@@ -520,7 +457,6 @@ function buildPalms(count: number): Group {
         base.z + lz * lean * t * t
       );
 
-    // The trunk as two edges, tapering a little, and its rings.
     const radius = (t: number) => 0.32 - 0.1 * t;
     const sideX = -lz;
     const sideZ = lx;
@@ -544,7 +480,6 @@ function buildPalms(count: number): Group {
       );
     }
 
-    // The crown.
     const top = axis(1);
     const fronds = 9 + Math.floor(rand() * 3);
     for (let f = 0; f < fronds; f++) {
@@ -552,7 +487,6 @@ function buildPalms(count: number): Group {
       const dx = Math.cos(dir);
       const dz = Math.sin(dir);
       const young = rand() < 0.22;
-      // Date palm fronds arch out like a fountain before they fall.
       const reach = height * (young ? 0.3 : 0.44 + rand() * 0.1);
       const lift = young ? 1.1 : 0.75;
       const droop = young ? 0.55 : 0.95 + rand() * 0.25;
@@ -563,10 +497,6 @@ function buildPalms(count: number): Group {
           top.z + dz * reach * s
         );
       crowns.curve(midrib, 6);
-      // Leaflets: pairs along the midrib, hanging down and out, shorter
-      // towards the tip.
-      // Leaflets: pairs along the midrib, held out to the sides with a
-      // slight fall, shorter towards the tip.
       const leaflets = young ? 5 : 9;
       for (let l = 1; l <= leaflets; l++) {
         const s = 0.14 + (l / (leaflets + 1)) * 0.84;
@@ -593,14 +523,12 @@ function buildPalms(count: number): Group {
   return group;
 }
 
-/** The buggy as line art, forward along +z, wheels on y = 0. */
 function buggyFrame(): BufferGeometry {
   const lines = lineSet();
   const v = (x: number, y: number, z: number) => new Vector3(x, y, z);
   const loop = (points: Vector3[]) =>
     points.forEach((p, i) => lines.add(p, points[(i + 1) % points.length]));
 
-  // Wheels: big rounded tyres with a hub.
   const wheel = (x: number, z: number, r: number) => {
     const y = r;
     lines.curve(
@@ -627,7 +555,6 @@ function buggyFrame(): BufferGeometry {
   wheel(-1.3, -1.35, 0.62);
   wheel(1.3, -1.35, 0.62);
 
-  // Floor pan with a pointed nose.
   const floor = 0.62;
   loop([
     v(-0.9, floor, -1.9),
@@ -637,11 +564,9 @@ function buggyFrame(): BufferGeometry {
     v(-0.45, floor + 0.15, 2.15),
     v(-0.9, floor, 1.3),
   ]);
-  // Axles.
   lines.add(v(-1.25, 0.5, 1.35), v(1.25, 0.5, 1.35));
   lines.add(v(-1.3, 0.62, -1.35), v(1.3, 0.62, -1.35));
 
-  // Roll cage: a rear hoop, a front hoop, roof rails and side braces.
   const rearL = v(-0.85, floor, -0.65);
   const rearR = v(0.85, floor, -0.65);
   const rearTopL = v(-0.7, 2.05, -0.45);
@@ -662,7 +587,6 @@ function buggyFrame(): BufferGeometry {
   lines.add(v(-0.88, 1.15, -0.6), v(-0.88, 1.1, 0.75));
   lines.add(v(0.88, 1.15, -0.6), v(0.88, 1.1, 0.75));
 
-  // Two seats.
   for (const sx of [-0.4, 0.4]) {
     lines.add(v(sx - 0.25, floor + 0.3, 0.1), v(sx + 0.25, floor + 0.3, 0.1));
     lines.add(v(sx - 0.25, floor + 0.3, 0.1), v(sx - 0.25, floor + 1.0, -0.3));
@@ -670,7 +594,6 @@ function buggyFrame(): BufferGeometry {
     lines.add(v(sx - 0.25, floor + 1.0, -0.3), v(sx + 0.25, floor + 1.0, -0.3));
   }
 
-  // Engine block behind the cage, and a spare tyre on it.
   loop([
     v(-0.6, floor, -1.15),
     v(0.6, floor, -1.15),
@@ -693,24 +616,14 @@ function buggyFrame(): BufferGeometry {
     10
   );
 
-  // Light bar across the front hoop.
   lines.add(v(-0.62, 1.82, 0.38), v(0.62, 1.82, 0.38));
 
   return lines.build("#e9dcc0", 0.9).geometry;
 }
 
-/**
- * Dune buggies at night, seen from the air: line-art buggies with their
- * headlights on and beams thrown ahead onto the sand, red tail lights, and a
- * trail of sand fading behind. Each loops round the bowl on its own path
- * and speed, climbing and dropping with the dunes and pitching with them.
- * Larger than life, like the palms, so they read at the hero's scale.
- */
 function buildBuggies(count: number, small: boolean): Site {
   const rand = seeded(41);
   const TRAIL = 54;
-  // Real proportions against the palms: a buggy is about a third of a
-  // palm's height.
   const SCALE = 0.8;
   const paths = Array.from({ length: count }, () => ({
     radius: 98 + rand() * 34,
@@ -731,7 +644,6 @@ function buildBuggies(count: number, small: boolean): Site {
     return into.set(x, oasisHeight(x, z) + 0.05, z);
   };
 
-  // Shared parts.
   const frameGeometry = buggyFrame();
   const frameMaterial = new LineBasicMaterial({
     color: "#e9dcc0",
@@ -771,7 +683,6 @@ function buildBuggies(count: number, small: boolean): Site {
     blending: AdditiveBlending,
     depthWrite: false,
   });
-  // Headlight beam: an open cone from the lamps, fading to nothing ahead.
   const BEAM = 11;
   const beamGeometry = new ConeGeometry(2.6, BEAM, 18, 1, true);
   beamGeometry.translate(0, -BEAM / 2, 0);
@@ -816,8 +727,6 @@ function buildBuggies(count: number, small: boolean): Site {
     return buggy;
   });
 
-  // Trails: segments whose colour fades to black, which additive blending
-  // turns into transparency.
   const segments = count * (TRAIL - 1);
   const trailPositions = new Float32Array(segments * 2 * 3);
   const trailColors = new Float32Array(segments * 2 * 3);
@@ -862,12 +771,10 @@ function buildBuggies(count: number, small: boolean): Site {
       const u = path.start + path.dir * path.speed * seconds;
       at(path, u, point);
       at(path, u + path.dir * 0.004, ahead);
-      // Faces where it is going and pitches with the slope.
       buggies[b].position.copy(point);
       buggies[b].lookAt(ahead);
       for (let k = 0; k < TRAIL - 1; k++) {
         for (let end = 0; end < 2; end++) {
-          // Starts behind the buggy, low over the sand.
           at(path, u - path.dir * (0.004 + (k + end) * 0.0018), point);
           trailAttr.setXYZ(
             (b * (TRAIL - 1) + k) * 2 + end,
@@ -900,16 +807,8 @@ const GLSL_NOISE = /* glsl */ `
   }
 `;
 
-/** The lagoon's half-widths, for shaders that need to know where it is. */
 const LAKE_RADII = () => new Vector2(8 * LAGOON_SCALE, 18 * LAGOON_SCALE);
 
-/**
- * The dunes as a surface of sand under the moon: lit faces against shaded
- * lee slopes, two sets of wind ripples that cross where the wind turns,
- * patches of redder and paler sand, the wet dark sand round the water, and
- * the odd grain catching the moonlight. Dark, so the contour lines on top
- * still lead.
- */
 function buildSand(size: number, steps: number, time: { value: number }): Mesh {
   const geometry = new PlaneGeometry(size, size, steps, steps);
   geometry.rotateX(-Math.PI / 2);
@@ -947,32 +846,25 @@ function buildSand(size: number, steps: number, time: { value: number }): Mesh {
       void main() {
         vec3 moon = normalize(vec3(-0.45, 0.55, -0.5));
         vec3 n = normalize(vNormal);
-        // lit faces against the lee: a firmer turn than plain diffuse
         float shade = smoothstep(0.02, 0.62, max(dot(n, moon), 0.0));
         float flatness = smoothstep(0.55, 0.95, n.y);
 
-        // two ripple sets, blended by a slow field where the wind turns
         float bend = noise(vGround * 0.04) * 8.0 + noise(vGround * 0.13) * 2.0;
         float r1 = sin(dot(vGround, normalize(vec2(0.8, 0.35))) * 2.6 + bend);
         float r2 = sin(dot(vGround, normalize(vec2(0.2, 1.0))) * 4.1 + bend * 1.3);
         float ripple = mix(r1, r2, smoothstep(0.35, 0.75, noise(vGround * 0.02 + 3.1)));
         float crest = smoothstep(0.62, 1.0, ripple);
 
-        // linear light: moonlit sand, redder and paler in patches
         float patchy = noise(vGround * 0.015 + 7.0);
         vec3 sand = mix(vec3(0.05, 0.037, 0.019), vec3(0.062, 0.04, 0.02), patchy);
         vec3 color = sand * (0.2 + 1.1 * shade);
         color *= 1.0 + (0.16 * ripple + 0.3 * crest) * flatness;
 
-        // wet sand: a dark band round the water
         float d = length(vGround / uLake);
         float wet = 1.0 - smoothstep(0.98, 1.4, d);
         color = mix(color, vec3(0.011, 0.013, 0.014), wet * 0.7);
 
-        // grain, and now and then a grain that catches the moon
         color += (hash(floor(vGround * 10.0)) - 0.5) * 0.005;
-        // a round speck in a few cells, not the whole cell, so it reads as
-        // a grain of sand and not as a square
         vec2 cell = floor(vGround * 0.9);
         float seed = hash(cell + 17.0);
         vec2 local = fract(vGround * 0.9) - 0.5 - (vec2(hash(cell + 3.0), hash(cell + 5.0)) - 0.5) * 0.6;
@@ -990,11 +882,6 @@ function buildSand(size: number, steps: number, time: { value: number }): Mesh {
   return new Mesh(geometry, material);
 }
 
-/**
- * The lagoon's water: dark, two sets of ripples crossing, the night sky
- * reflected more strongly towards the far shore, a faint band of foam
- * along the edge, and the moon's reflection shimmering on the surface.
- */
 function waterMaterial(time: { value: number }): ShaderMaterial {
   return new ShaderMaterial({
     uniforms: { uTime: time, uLake: { value: LAKE_RADII() } },
@@ -1017,27 +904,21 @@ function waterMaterial(time: { value: number }): ShaderMaterial {
       ${GLSL_NOISE}
       void main() {
         float n = noise(vPos * 0.12 + vec2(uTime * 0.05, -uTime * 0.03));
-        // linear light: dark water at night, greener in the shallows
         vec3 color = mix(vec3(0.003, 0.011, 0.02), vec3(0.006, 0.028, 0.036), n);
 
-        // the sky in the water, stronger at a glancing angle
         vec3 toEye = normalize(cameraPosition - vWorld);
         float fresnel = pow(1.0 - max(toEye.y, 0.0), 3.0);
         color = mix(color, vec3(0.016, 0.026, 0.048), fresnel * 0.5);
 
-        // crests: one set, warped and broken into short glints, as light
-        // catches the tops of small waves
         float warp = noise(vPos * 0.22 + uTime * 0.08) * 6.0;
         float crest = sin((vPos.y * 0.8 + vPos.x * 0.3) * 1.6 + warp - uTime * 1.2);
         float broken = smoothstep(0.4, 0.75, noise(vPos * 0.45 - uTime * 0.12));
         color += vec3(0.03, 0.065, 0.075) * smoothstep(0.86, 1.0, crest) * broken;
 
-        // foam along the shore
         float d = length(vPos / uLake);
         float foam = smoothstep(0.8, 0.98, d) * (0.45 + 0.55 * noise(vPos * 0.7 + uTime * 0.25));
         color += vec3(0.06, 0.07, 0.07) * foam;
 
-        // the moon's reflection: a soft streak that shimmers
         vec2 g = vPos - vec2(uLake.x * 0.3, uLake.y * 0.25);
         float streak = exp(-(g.x * g.x * 0.06 + g.y * g.y * 0.005));
         float shimmer = 0.5 + 0.5 * sin(vPos.y * 2.6 - uTime * 2.4 + n * 6.0);
@@ -1050,10 +931,6 @@ function waterMaterial(time: { value: number }): ShaderMaterial {
   });
 }
 
-/**
- * The night sky over the dunes, a little lighter towards the horizon so the
- * crests stand out against it as silhouettes.
- */
 function buildSkyGlow(): Mesh {
   return new Mesh(
     new SphereGeometry(900, 32, 16),
@@ -1070,7 +947,6 @@ function buildSkyGlow(): Mesh {
       fragmentShader: /* glsl */ `
         varying vec3 vDir;
         void main() {
-          // linear light: the page's night at the zenith, a cool haze low down
           vec3 zenith = vec3(0.0021, 0.0034, 0.008);
           vec3 horizon = vec3(0.011, 0.016, 0.032);
           float h = smoothstep(-0.05, 0.35, vDir.y);
@@ -1082,7 +958,11 @@ function buildSkyGlow(): Mesh {
   );
 }
 
-function buildOasis(time: { value: number }, small: boolean): Site {
+async function buildOasis(
+  time: { value: number },
+  small: boolean,
+  step: () => Promise<void>
+): Promise<Site> {
   const group = new Group();
   const size = 600;
   const steps = small ? 200 : 320;
@@ -1092,12 +972,28 @@ function buildOasis(time: { value: number }, small: boolean): Site {
   for (let level = 3; level <= 60; level += 3) {
     (level % 15 === 0 ? index : minor).push(level);
   }
-  const addContours = (levels: number[], color: string, opacity: number) => {
+
+  const sky = buildSkyGlow();
+  sky.renderOrder = -10;
+  group.add(sky);
+
+  group.add(buildSand(size, small ? 180 : 300, time));
+  await step();
+
+  const grid = heightGrid(oasisHeight, size, steps);
+  await step();
+  const addContours = async (
+    levels: number[],
+    color: string,
+    opacity: number
+  ) => {
+    const segments: number[] = [];
+    for (let i = 0; i < levels.length; i += 4) {
+      contours(grid, size, steps, levels.slice(i, i + 4), segments);
+      await step();
+    }
     const geometry = new BufferGeometry();
-    geometry.setAttribute(
-      "position",
-      new Float32BufferAttribute(contours(oasisHeight, size, steps, levels), 3)
-    );
+    geometry.setAttribute("position", new Float32BufferAttribute(segments, 3));
     group.add(
       new LineSegments(
         geometry,
@@ -1110,17 +1006,9 @@ function buildOasis(time: { value: number }, small: boolean): Site {
       )
     );
   };
-  const sky = buildSkyGlow();
-  sky.renderOrder = -10;
-  group.add(sky);
+  await addContours(minor, "#6b5a36", 0.36);
+  await addContours(index, "#c9a35a", 0.85);
 
-  // The sand first, so the contours ride on it and hide behind the dunes.
-  group.add(buildSand(size, small ? 180 : 300, time));
-  addContours(minor, "#6b5a36", 0.36);
-  addContours(index, "#c9a35a", 0.85);
-
-  // Water inside the shore. Drawn from both sides: laid flat, the shape's
-  // front face points down, and the old flat fill was culled away.
   const shape = new Shape(
     LAGOON.map(([x, z]) => new Vector2(x * LAGOON_SCALE, z * LAGOON_SCALE))
   );
@@ -1129,7 +1017,6 @@ function buildOasis(time: { value: number }, small: boolean): Site {
   water.position.y = 0.04;
   group.add(water);
 
-  // The village beyond the palms: houses as a sparse ring of points.
   const rand = seeded(11);
   const ring: number[] = [];
   for (let i = 0; i < 90; i++) {
@@ -1157,8 +1044,8 @@ function buildOasis(time: { value: number }, small: boolean): Site {
   );
 
   group.add(buildPalms(small ? 34 : 54));
+  await step();
 
-  // The shore, glowing.
   group.add(
     glowingLine(
       LAGOON.map(
@@ -1170,93 +1057,120 @@ function buildOasis(time: { value: number }, small: boolean): Site {
       900
     )
   );
+  await step();
 
   const buggies = buildBuggies(small ? 5 : 7, small);
   group.add(buggies.group);
   return { group, update: buggies.update };
 }
 
-/* ------------------------------------------------------------------ */
-/* The scene                                                           */
-/* ------------------------------------------------------------------ */
-
 export function mountDesertScene(
   canvas: HTMLCanvasElement,
-  { still, onReady, anchor, variant: initial }: Options
+  { still, onReady, onLost, onFrozen, anchor, variant: initial }: Options
 ): SceneController {
   const host = canvas.parentElement ?? canvas;
   const small = window.matchMedia("(max-width: 767px)").matches;
+  const pixelBudget = small ? 1_200_000 : 2_000_000;
+  const ratioCap = small ? 1.25 : 1.75;
 
   const renderer = new WebGLRenderer({
     canvas,
-    antialias: true,
+    antialias: small,
     powerPreference: "low-power",
+    failIfMajorPerformanceCaveat: true,
   });
-  renderer.setPixelRatio(
-    Math.min(window.devicePixelRatio, small ? 1.25 : 1.75)
-  );
   renderer.setClearColor(NIGHT, 1);
 
   const scene = new Scene();
-  // The background goes through colour management; the renderer's clear
-  // colour does not when the frame is drawn into the bloom's buffer, and
-  // the night came out as a washed grey-blue.
   scene.background = NIGHT;
   scene.fog = new FogExp2(NIGHT, small ? 0.0055 : 0.0042);
   scene.add(buildStars(small ? 700 : 1500));
 
   const time = { value: 0 };
-  const sites: Partial<Record<SceneVariant, Site>> = {};
-  let variant = initial;
-  const show = (next: SceneVariant) => {
-    variant = next;
-    // Built on first use, then kept: switching back is instant.
-    sites[next] ??=
-      next === "colibri" ? buildPampa(time, small) : buildOasis(time, small);
-    const site = sites[next]!;
-    if (!site.group.parent) scene.add(site.group);
-    (Object.keys(sites) as SceneVariant[]).forEach((key) => {
-      sites[key]!.group.visible = key === next;
-    });
-  };
-  show(variant);
-
   const camera = new PerspectiveCamera(38, 1, 0.5, 1200);
   const BASE_DISTANCE = 165;
 
-  // Bloom makes the lines read as light. Skipped on phones, where the halo
-  // tube alone carries the glow and the GPU budget is smaller.
   let composer: EffectComposer | null = null;
-  let bloom: UnrealBloomPass | null = null;
   if (!small) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
-    // A high threshold: only the bright lines bloom, the night stays night.
-    bloom = new UnrealBloomPass(new Vector2(256, 256), 0.55, 0.35, 0.62);
-    composer.addPass(bloom);
+    composer.addPass(
+      new UnrealBloomPass(new Vector2(256, 256), 0.55, 0.35, 0.62)
+    );
     composer.addPass(new OutputPass());
   }
+  const dropComposer = () => {
+    composer?.passes.forEach((pass) => pass.dispose());
+    composer?.dispose();
+    composer = null;
+  };
 
-  // Where the subject's centre sits on screen, as fractions of the hero.
+  const sites: Partial<Record<SceneVariant, Site>> = {};
+  const building: Partial<Record<SceneVariant, Promise<void>>> = {};
+  let variant = initial;
+  let wanted = initial;
+  let disposed = false;
+  let lost = false;
+  let started = false;
+  let frozen = still;
+  let pending = 0;
+
+  const guard = () => {
+    if (disposed || lost) throw new Error("scene released");
+  };
+  const step = async () => {
+    await pause();
+    guard();
+  };
+
+  const build = async (next: SceneVariant) => {
+    pending += 1;
+    try {
+      const site = await (next === "colibri"
+        ? buildPampa(time, small, step)
+        : buildOasis(time, small, step));
+      guard();
+      site.group.visible = false;
+      scene.add(site.group);
+      renderer.setRenderTarget(composer ? composer.readBuffer : null);
+      const compiled = renderer.compileAsync(scene, camera);
+      renderer.setRenderTarget(null);
+      await compiled;
+      guard();
+      sites[next] = site;
+    } finally {
+      pending -= 1;
+    }
+  };
+  const ensure = (next: SceneVariant): Promise<void> => {
+    building[next] ??= build(next);
+    return building[next]!;
+  };
+
   const place = { x: 0.5, y: 0.5 };
+  let scale = 1;
   const resize = () => {
     const width = host.clientWidth;
     const height = host.clientHeight;
     if (!width || !height) return;
+    const budgeted = Math.min(
+      ratioCap,
+      Math.sqrt(pixelBudget / (width * height))
+    );
+    const ratio =
+      Math.min(window.devicePixelRatio, Math.max(0.5, budgeted)) * scale;
+    renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
-    composer?.setSize(width, height);
-    bloom?.resolution.set(width / 2, height / 2);
+    if (composer) {
+      composer.setPixelRatio(ratio);
+      composer.setSize(width, height);
+    }
     camera.aspect = width / height;
-    // Centre the subject on the layout's empty box, wherever the breakpoint
-    // put it, so it never lies under the copy or the panel.
     if (anchor) {
       const box = anchor.getBoundingClientRect();
       const frame = host.getBoundingClientRect();
       place.x = (box.left + box.width / 2 - frame.left) / width;
       place.y = (box.top + box.height / 2 - frame.top) / height;
-      // Size the subject to its box. The canvas spans the whole hero, which
-      // on a phone is far taller than the box, so without this it would be
-      // drawn at the hero's scale and overflow its band.
       const fov = (camera.fov * Math.PI) / 180;
       const subjectPx =
         (FRAMING[variant].extent * height) /
@@ -1276,22 +1190,27 @@ export function mountDesertScene(
   };
   resize();
 
-  // Camera rig: a grazing landing view with the horizon in frame, lifting
-  // towards the zenith as the hero scrolls away. A slow drift and the
-  // pointer turn it a few degrees round the subject.
+  const activate = (next: SceneVariant) => {
+    variant = next;
+    (Object.keys(sites) as SceneVariant[]).forEach((key) => {
+      sites[key]!.group.visible = key === next;
+    });
+    resize();
+  };
+
   const pointer = { x: 0, y: 0 };
   const eased = { x: 0, y: 0 };
   let rise = 0;
-  const start = performance.now();
+  let origin = performance.now();
 
   const aim = (now: number) => {
-    const intro = still ? 1 : Math.min(1, (now - start) / 2600);
+    const intro = still ? 1 : Math.min(1, (now - origin) / 2600);
     const settle = 1 - Math.pow(1 - intro, 3);
     const lift = rise * (2 - rise);
     const resting = FRAMING[variant].elevation;
     const elevationDeg = resting + 19 * (1 - settle) + 60 * lift;
     const elevation = (Math.min(elevationDeg, 86) * Math.PI) / 180;
-    const drift = still ? 0 : Math.sin((now - start) * 0.00005) * 0.12;
+    const drift = still ? 0 : Math.sin((now - origin) * 0.00005) * 0.12;
     const azimuth = 0.18 + drift + eased.x * 0.1;
     const distance = BASE_DISTANCE - 25 * lift + 20 * (1 - settle);
     camera.position.set(
@@ -1318,7 +1237,7 @@ export function mountDesertScene(
   const render = (now: number) => {
     eased.x += (pointer.x - eased.x) * 0.04;
     eased.y += (pointer.y - eased.y) * 0.04;
-    time.value = still ? 9 : (now - start) / 1000;
+    time.value = still ? 9 : (now - origin) / 1000;
     sites[variant]?.update?.(time.value);
     aim(now);
     if (composer) composer.render();
@@ -1329,16 +1248,68 @@ export function mountDesertScene(
     }
   };
 
+  const savings: (() => void)[] = [];
+  if (composer) savings.push(dropComposer);
+  savings.push(() => {
+    scale = 0.7;
+    resize();
+  });
+  savings.push(() => {
+    frozen = true;
+    onFrozen();
+  });
+  const pace = { last: 0, frames: 0, total: 0, skip: 8, strikes: 0, tier: 0 };
+  const restartPace = (skip: number) => {
+    pace.last = 0;
+    pace.frames = 0;
+    pace.total = 0;
+    pace.skip = skip;
+  };
+  const judge = (now: number) => {
+    if (pending) {
+      restartPace(8);
+      return;
+    }
+    const delta = pace.last ? now - pace.last : 0;
+    pace.last = now;
+    if (!delta) return;
+    if (pace.skip > 0) {
+      pace.skip -= 1;
+      return;
+    }
+    pace.frames += 1;
+    pace.total += delta;
+    const enough =
+      pace.frames >= 45 || (pace.total >= 1500 && pace.frames >= 3);
+    if (!enough) return;
+    const slow = pace.total / pace.frames > SLOW_FRAME_MS;
+    restartPace(8);
+    pace.strikes = slow ? pace.strikes + 1 : 0;
+    if (pace.strikes < 2) return;
+    pace.strikes = 0;
+    savings.shift()?.();
+    pace.tier += 1;
+    host.dataset.sceneTier = String(pace.tier);
+  };
+
   const loop = (now: number) => {
+    judge(now);
     render(now);
-    if (visible && !document.hidden) frame = requestAnimationFrame(loop);
-    else frame = 0;
+    if (!frozen && visible && !document.hidden) {
+      frame = requestAnimationFrame(loop);
+    } else {
+      frame = 0;
+    }
   };
 
   const wake = () => {
-    if (!still && !frame && visible && !document.hidden) {
-      frame = requestAnimationFrame(loop);
-    }
+    if (!started || frozen || frame || !visible || document.hidden) return;
+    restartPace(4);
+    frame = requestAnimationFrame(loop);
+  };
+  const onVisibility = () => {
+    restartPace(4);
+    wake();
   };
 
   const io = new IntersectionObserver(([entry]) => {
@@ -1349,43 +1320,74 @@ export function mountDesertScene(
 
   const ro = new ResizeObserver(() => {
     resize();
-    if (still || !frame) render(performance.now());
+    if (started && !frame) render(performance.now());
   });
   ro.observe(host);
 
-  document.addEventListener("visibilitychange", wake);
-  if (!still) {
+  const onContextLost = () => {
+    lost = true;
+    cancelAnimationFrame(frame);
+    frame = 0;
+    onLost();
+  };
+  canvas.addEventListener("webglcontextlost", onContextLost);
+
+  const begin = async () => {
+    await ensure(initial);
+    if (disposed || lost) return;
+    activate(initial);
+    origin = performance.now();
+    started = true;
+    document.addEventListener("visibilitychange", onVisibility);
+    if (still) {
+      render(origin);
+      return;
+    }
     window.addEventListener("pointermove", onPointer, { passive: true });
     window.addEventListener("scroll", onScroll, { passive: true });
     onScroll();
-    frame = requestAnimationFrame(loop);
-  } else {
-    render(performance.now());
-  }
+    wake();
+  };
+  begin().catch(() => {
+    if (!disposed) onLost();
+  });
 
   return {
-    setVariant(next) {
-      if (next === variant) return;
-      show(next);
-      resize();
-      if (still || !frame) render(performance.now());
+    async setVariant(next) {
+      wanted = next;
+      if (next === variant || disposed || lost) return;
+      await ensure(next);
+      if (disposed || lost || wanted !== next || !sites[next]) return;
+      activate(next);
+      restartPace(8);
+      if (started && !frame) render(performance.now());
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       cancelAnimationFrame(frame);
       io.disconnect();
       ro.disconnect();
-      document.removeEventListener("visibilitychange", wake);
+      canvas.removeEventListener("webglcontextlost", onContextLost);
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pointermove", onPointer);
       window.removeEventListener("scroll", onScroll);
       scene.traverse((object) => {
         const item = object as Partial<Mesh>;
         item.geometry?.dispose();
-        const mat = item.material;
-        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
-        else mat?.dispose();
+        const materials = Array.isArray(item.material)
+          ? item.material
+          : item.material
+            ? [item.material]
+            : [];
+        materials.forEach((material) => {
+          (material as PointsMaterial).map?.dispose();
+          material.dispose();
+        });
       });
-      composer?.dispose();
+      dropComposer();
       renderer.dispose();
+      if (!lost) renderer.forceContextLoss();
     },
   };
 }
