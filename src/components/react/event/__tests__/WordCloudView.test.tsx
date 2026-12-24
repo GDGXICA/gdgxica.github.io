@@ -3,11 +3,13 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const mocks = vi.hoisted(() => ({
-  setDoc: vi.fn(),
+  batchSet: vi.fn(),
+  commit: vi.fn(),
+  getDoc: vi.fn(),
   increment: vi.fn((n: number) => ({ __increment: n })),
   serverTimestamp: vi.fn(() => "__TS__"),
   getFirestore: vi.fn(),
-  doc: vi.fn(() => ({ __ref: true })),
+  doc: vi.fn((_db: unknown, path: string) => ({ path })),
   useWordCloud: vi.fn(),
 }));
 
@@ -17,7 +19,8 @@ vi.mock("@/lib/firebase", () => ({
 
 vi.mock("firebase/firestore", () => ({
   doc: mocks.doc,
-  setDoc: mocks.setDoc,
+  getDoc: mocks.getDoc,
+  writeBatch: () => ({ set: mocks.batchSet, commit: mocks.commit }),
   increment: mocks.increment,
   serverTimestamp: mocks.serverTimestamp,
 }));
@@ -40,8 +43,9 @@ beforeEach(() => {
   mocks.increment.mockImplementation((n: number) => ({ __increment: n }));
   mocks.serverTimestamp.mockReturnValue("__TS__");
   mocks.getFirestore.mockResolvedValue({});
-  mocks.doc.mockImplementation(() => ({ __ref: true }));
-  mocks.setDoc.mockResolvedValue(undefined);
+  mocks.doc.mockImplementation((_db: unknown, path: string) => ({ path }));
+  mocks.commit.mockResolvedValue(undefined);
+  mocks.getDoc.mockResolvedValue({ data: () => undefined });
   mocks.useWordCloud.mockReturnValue({
     words: [],
     loading: false,
@@ -71,7 +75,7 @@ describe("WordCloudView", () => {
     expect(screen.getByText(/sé el primero/i)).toBeInTheDocument();
   });
 
-  it("submits a normalised word via setDoc with merge", async () => {
+  it("submits a normalised word together with the vote it spends", async () => {
     const user = userEvent.setup();
     render(
       <WordCloudView
@@ -85,12 +89,17 @@ describe("WordCloudView", () => {
     );
     await user.type(screen.getByPlaceholderText(/tu palabra/i), "Hola Mundo");
     await user.click(screen.getByRole("button", { name: /Enviar/i }));
-    await waitFor(() => expect(mocks.setDoc).toHaveBeenCalledTimes(1));
-    const [, payload, options] = mocks.setDoc.mock.calls[0];
-    const data = payload as Record<string, unknown>;
-    expect(data.text).toBe("Hola Mundo");
-    expect(data.normalized).toBe("hola mundo");
-    expect(options).toEqual({ merge: true });
+    await waitFor(() => expect(mocks.commit).toHaveBeenCalledTimes(1));
+    expect(mocks.batchSet).toHaveBeenCalledWith(
+      { path: "events/x/minigames/i/word_quota/u" },
+      { used: { __increment: 1 }, lastWordId: "hola mundo" },
+      { merge: true }
+    );
+    expect(mocks.batchSet).toHaveBeenCalledWith(
+      { path: "events/x/minigames/i/words/hola mundo" },
+      expect.objectContaining({ text: "Hola Mundo", normalized: "hola mundo" }),
+      { merge: true }
+    );
   });
 
   it("blocks submit on profanity", async () => {
@@ -107,12 +116,12 @@ describe("WordCloudView", () => {
     );
     await user.type(screen.getByPlaceholderText(/tu palabra/i), "fuck");
     await user.click(screen.getByRole("button", { name: /Enviar/i }));
-    expect(mocks.setDoc).not.toHaveBeenCalled();
+    expect(mocks.commit).not.toHaveBeenCalled();
     expect(screen.getByRole("alert")).toHaveTextContent(/respetuosa/i);
   });
 
   it("does not double-submit on rapid clicks", async () => {
-    mocks.setDoc.mockImplementation(
+    mocks.commit.mockImplementation(
       () => new Promise((r) => setTimeout(() => r(undefined), 50))
     );
     const user = userEvent.setup();
@@ -130,7 +139,7 @@ describe("WordCloudView", () => {
     const btn = screen.getByRole("button", { name: /Enviar/i });
     await user.click(btn);
     await user.click(btn);
-    expect(mocks.setDoc).toHaveBeenCalledTimes(1);
+    expect(mocks.commit).toHaveBeenCalledTimes(1);
   });
 
   it("decrements remaining count and persists in localStorage", async () => {
@@ -157,7 +166,7 @@ describe("WordCloudView", () => {
   });
 
   it("blocks submit after the per-user limit is reached", async () => {
-    window.localStorage.setItem("gdg_wordcloud_count_x_i", "3");
+    mocks.getDoc.mockResolvedValue({ data: () => ({ used: 3 }) });
     const user = userEvent.setup();
     render(
       <WordCloudView
@@ -169,10 +178,36 @@ describe("WordCloudView", () => {
         maxWordsPerUser={3}
       />
     );
-    expect(screen.getByPlaceholderText(/tu palabra/i)).toBeDisabled();
+    await waitFor(() =>
+      expect(screen.getByPlaceholderText(/tu palabra/i)).toBeDisabled()
+    );
     expect(screen.getByRole("button", { name: /Enviar/i })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: /Enviar/i }));
-    expect(mocks.setDoc).not.toHaveBeenCalled();
+    expect(mocks.commit).not.toHaveBeenCalled();
+  });
+
+  it("explains a rejected word and refreshes the remaining count", async () => {
+    mocks.commit.mockRejectedValue(new Error("permission-denied"));
+    const user = userEvent.setup();
+    render(
+      <WordCloudView
+        slug="x"
+        instanceId="i"
+        uid="u"
+        title="t"
+        prompt="p"
+        maxWordsPerUser={3}
+      />
+    );
+    await user.type(screen.getByPlaceholderText(/tu palabra/i), "Hola");
+    mocks.getDoc.mockResolvedValue({ data: () => ({ used: 3 }) });
+    await user.click(screen.getByRole("button", { name: /Enviar/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /no pudimos enviar tu palabra/i
+    );
+    await waitFor(() =>
+      expect(screen.getByText(/te quedan/i)).toHaveTextContent("0")
+    );
   });
 
   it("renders submitted words sized by frequency", () => {

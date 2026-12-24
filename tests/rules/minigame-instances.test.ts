@@ -6,6 +6,7 @@ import {
   getDoc,
   serverTimestamp,
   setDoc,
+  writeBatch,
 } from "firebase/firestore";
 import { cleanup, clearAll, getTestEnv } from "./setup";
 
@@ -138,8 +139,6 @@ describe("firestore.rules — events/{slug}/minigames", () => {
     );
   });
 });
-
-// ---- PR5 rules: bingo card marking + word submissions -----------------
 
 const BINGO_INSTANCE_ID = "instance-bingo";
 const WORDCLOUD_INSTANCE_ID = "instance-wordcloud";
@@ -302,9 +301,6 @@ describe("firestore.rules — PR5 bingo marking", () => {
     const env = await getTestEnv();
     await seedBingoState(env);
     const auth = env.authenticatedContext("user-1").firestore();
-    // A completed top row. The win must carry serverTimestamp(): the rule
-    // pins bingoWonAt to request.time so a win cannot be self-reported or
-    // backdated. Deeper coverage of that boundary lives in bingo-win.test.ts.
     const win = Array.from({ length: 16 }, (_, i) => i < 4);
     await assertSucceeds(
       setDoc(
@@ -318,6 +314,23 @@ describe("firestore.rules — PR5 bingo marking", () => {
     );
   });
 });
+
+type RulesFirestore = ReturnType<
+  ReturnType<
+    Awaited<ReturnType<typeof getTestEnv>>["authenticatedContext"]
+  >["firestore"]
+>;
+
+function submitWord(db: RulesFirestore, word: Record<string, unknown>) {
+  const base = `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}`;
+  const batch = writeBatch(db);
+  batch.set(doc(db, `${base}/word_quota/user-1`), {
+    used: 1,
+    lastWordId: "hola",
+  });
+  batch.set(doc(db, `${base}/words/hola`), word, { merge: true });
+  return batch.commit();
+}
 
 describe("firestore.rules — PR5 word submissions", () => {
   beforeAll(async () => {
@@ -337,14 +350,7 @@ describe("firestore.rules — PR5 word submissions", () => {
     await seedWordCloudState(env, { participantUid: "user-1" });
     const auth = env.authenticatedContext("user-1").firestore();
     await assertSucceeds(
-      setDoc(
-        doc(
-          auth,
-          `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}/words/hola`
-        ),
-        { text: "hola", normalized: "hola", count: 1 },
-        { merge: true }
-      )
+      submitWord(auth, { text: "hola", normalized: "hola", count: 1 })
     );
   });
 
@@ -353,14 +359,7 @@ describe("firestore.rules — PR5 word submissions", () => {
     await seedWordCloudState(env);
     const auth = env.authenticatedContext("user-1").firestore();
     await assertFails(
-      setDoc(
-        doc(
-          auth,
-          `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}/words/hola`
-        ),
-        { text: "hola", normalized: "hola", count: 1 },
-        { merge: true }
-      )
+      submitWord(auth, { text: "hola", normalized: "hola", count: 1 })
     );
   });
 
@@ -372,14 +371,7 @@ describe("firestore.rules — PR5 word submissions", () => {
     });
     const auth = env.authenticatedContext("user-1").firestore();
     await assertFails(
-      setDoc(
-        doc(
-          auth,
-          `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}/words/hola`
-        ),
-        { text: "hola", normalized: "hola", count: 1 },
-        { merge: true }
-      )
+      submitWord(auth, { text: "hola", normalized: "hola", count: 1 })
     );
   });
 
@@ -388,14 +380,7 @@ describe("firestore.rules — PR5 word submissions", () => {
     await seedWordCloudState(env, { type: "poll", participantUid: "user-1" });
     const auth = env.authenticatedContext("user-1").firestore();
     await assertFails(
-      setDoc(
-        doc(
-          auth,
-          `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}/words/hola`
-        ),
-        { text: "hola", normalized: "hola", count: 1 },
-        { merge: true }
-      )
+      submitWord(auth, { text: "hola", normalized: "hola", count: 1 })
     );
   });
 
@@ -404,19 +389,10 @@ describe("firestore.rules — PR5 word submissions", () => {
     await seedWordCloudState(env, { participantUid: "user-1" });
     const auth = env.authenticatedContext("user-1").firestore();
     await assertFails(
-      setDoc(
-        doc(
-          auth,
-          `events/${SLUG}/minigames/${WORDCLOUD_INSTANCE_ID}/words/hola`
-        ),
-        { text: "hola", normalized: "MISMATCH", count: 1 },
-        { merge: true }
-      )
+      submitWord(auth, { text: "hola", normalized: "MISMATCH", count: 1 })
     );
   });
 });
-
-// ---- PR6 rules: response writes for poll/quiz + quiz score self-update ----
 
 const POLL_INSTANCE_ID = "instance-poll";
 const QUIZ_INSTANCE_ID = "instance-quiz";
@@ -701,7 +677,6 @@ describe("firestore.rules — PR6 response writes", () => {
       );
     });
     const auth = env.authenticatedContext("user-1").firestore();
-    // Update.
     await assertFails(
       setDoc(
         doc(
