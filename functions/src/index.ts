@@ -1129,6 +1129,7 @@ export { finishQuizQuestion } from "./handlers/minigameQuiz";
 export { onRosterCheckinWritten } from "./triggers/auditCheckin";
 export { drainCredentialEmails } from "./triggers/drainCredentialEmails";
 export { purgeCredentialImages } from "./triggers/purgeCredentialImages";
+export { purgeRegistrationData } from "./triggers/purgeRegistrationData";
 export {
   drainCertificateEmails,
   scheduleCertificateDrain,
