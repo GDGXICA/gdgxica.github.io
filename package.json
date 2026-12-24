@@ -22,7 +22,7 @@
     "@astrojs/sitemap": "^3.4.1",
     "@fancyapps/ui": "^6.0.28",
     "@fontsource-variable/archivo": "^5.3.0",
-    "@fontsource-variable/bricolage-grotesque": "^5.3.1",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.2",
     "@fontsource-variable/geist": "^5.3.0",
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@fontsource/chakra-petch": "^5.3.0",
@@ -54,15 +54,15 @@
     "@vitest/ui": "^5.1.1",
     "eslint": "^10.10.0",
     "eslint-plugin-astro": "^3.0.1",
-    "firebase-tools": "^15.38.1",
+    "firebase-tools": "^15.40.0",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
     "lint-staged": "^17.0.7",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "prettier-plugin-astro": "^0.14.1",
     "prettier-plugin-tailwindcss": "^0.8.0",
     "typescript-eslint": "^8.35.1",
-    "vitest": "^5.1.1"
+    "vitest": "^5.1.2"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,astro}": [
