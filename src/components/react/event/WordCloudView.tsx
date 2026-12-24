@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { getFirestore } from "@/lib/firebase";
 import { isCleanWord, normalizeWord, WORD_MAX_LENGTH } from "@/lib/wordcloud";
 import { useWordCloud } from "./useWordCloud";
@@ -35,13 +35,14 @@ function writeSentCount(slug: string, instanceId: string, n: number) {
   try {
     window.localStorage.setItem(localStorageKey(slug, instanceId), String(n));
   } catch {
-    /* ignore */
+    return;
   }
 }
 
 export function WordCloudView({
   slug,
   instanceId,
+  uid,
   title,
   prompt,
   maxWordsPerUser,
@@ -54,6 +55,26 @@ export function WordCloudView({
   const [sentCount, setSentCount] = useState<number>(() =>
     readSentCount(slug, instanceId)
   );
+
+  const syncSentCount = useCallback(async () => {
+    if (!uid) return;
+    try {
+      const db = await getFirestore();
+      const { doc, getDoc } = await import("firebase/firestore");
+      const snap = await getDoc(
+        doc(db, `events/${slug}/minigames/${instanceId}/word_quota/${uid}`)
+      );
+      const used = Number(snap.data()?.used ?? 0);
+      setSentCount(used);
+      writeSentCount(slug, instanceId, used);
+    } catch {
+      return;
+    }
+  }, [slug, instanceId, uid]);
+
+  useEffect(() => {
+    void syncSentCount();
+  }, [syncSentCount]);
 
   const remaining = Math.max(0, maxWordsPerUser - sentCount);
   const trimmed = input.trim();
@@ -88,14 +109,17 @@ export function WordCloudView({
     setError(null);
     try {
       const db = await getFirestore();
-      const { doc, increment, serverTimestamp, setDoc } =
+      const { doc, increment, serverTimestamp, writeBatch } =
         await import("firebase/firestore");
-      const ref = doc(
-        db,
-        `events/${slug}/minigames/${instanceId}/words/${normalized}`
+      const base = `events/${slug}/minigames/${instanceId}`;
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, `${base}/word_quota/${uid}`),
+        { used: increment(1), lastWordId: normalized },
+        { merge: true }
       );
-      await setDoc(
-        ref,
+      batch.set(
+        doc(db, `${base}/words/${normalized}`),
         {
           text: trimmed,
           normalized,
@@ -105,13 +129,15 @@ export function WordCloudView({
         },
         { merge: true }
       );
+      await batch.commit();
       const next = sentCount + 1;
       setSentCount(next);
       writeSentCount(slug, instanceId, next);
       setInput("");
       navigator.vibrate?.(10);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "No pudimos enviar.");
+    } catch {
+      setError("No pudimos enviar tu palabra. Inténtalo de nuevo.");
+      await syncSentCount();
     } finally {
       setSubmitting(false);
     }

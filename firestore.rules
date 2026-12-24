@@ -170,8 +170,40 @@ service cloud.firestore {
           allow read: if true;
           allow write: if false;
         }
+        match /word_quota/{participantUid} {
+          function maxWords() {
+            return get(/databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId))
+              .data.get('config', {}).get('maxWordsPerUser', 3);
+          }
+
+          function isOwnQuota() {
+            return request.auth != null
+              && request.auth.uid == participantUid
+              && request.resource.data.keys().hasOnly(['used', 'lastWordId'])
+              && request.resource.data.lastWordId is string
+              && request.resource.data.used <= maxWords();
+          }
+
+          allow get: if request.auth != null && request.auth.uid == participantUid;
+          allow create: if isOwnQuota() && request.resource.data.used == 1;
+          allow update: if isOwnQuota()
+                        && request.resource.data.used == resource.data.used + 1;
+          allow list, delete: if false;
+        }
+
         match /words/{wordId} {
           allow read: if true;
+
+          function quotaPath() {
+            return /databases/$(database)/documents/events/$(eventSlug)/minigames/$(instanceId)/word_quota/$(request.auth.uid);
+          }
+
+          function spendsQuota() {
+            return existsAfter(quotaPath())
+              && getAfter(quotaPath()).data.lastWordId == wordId
+              && getAfter(quotaPath()).data.used
+                 == (exists(quotaPath()) ? get(quotaPath()).data.used : 0) + 1;
+          }
 
           function foldWord(text) {
             return text
@@ -222,6 +254,7 @@ service cloud.firestore {
           }
 
           allow create: if canSubmitWord()
+            && spendsQuota()
             && request.resource.data.keys().hasOnly(
                  ['text', 'normalized', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
             && wordId.size() <= 60
@@ -232,6 +265,7 @@ service cloud.firestore {
             && timestampsAreServerTime(request.resource.data.keys().toSet());
 
           allow update: if canSubmitWord()
+            && spendsQuota()
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
                  ['text', 'count', 'lastSubmittedAt', 'firstSubmittedAt'])
             && request.resource.data.count == resource.data.count + 1
