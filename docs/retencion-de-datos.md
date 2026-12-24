@@ -102,9 +102,9 @@ En `/admin/audit` queda una fila `credential.data_purge` por evento. Si algo
 falla, es de severidad `warning` y llega en el correo de alertas. Además de los
 `skipped` de la tabla anterior que hablan del evento, puede aparecer:
 
-| `details`                      | Qué pasó y qué hacer                                                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `skipped: records_after_event` | Hay registros sin fecha o escritos más de 60 días después del evento. Revisa la fecha del evento; si es correcta, borra a mano |
+| `details`                      | Qué pasó y qué hacer                                                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `skipped: records_after_event` | Hay registros creados más de 60 días después del evento. Revisa la fecha del evento; si es correcta, se borran solos al cumplir un año |
 
 Para borrarlo a mano:
 

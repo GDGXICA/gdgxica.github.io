@@ -1,13 +1,3 @@
-// In-memory Firestore for handler and trigger tests.
-//
-// Covers what the certificate code uses: documents and subcollections,
-// transactions (reads before writes, writes applied on commit), simple
-// queries (==, !=, in, <, <=, >, >=, orderBy, limit, select), getAll,
-// serverTimestamp and increment. Not a general emulator: anything else
-// throws, so a test cannot pass by silently ignoring an operation.
-//
-// Test-only. Excluded from the build in tsconfig.json.
-
 type Data = Record<string, unknown>;
 
 export class FakeTimestamp {
@@ -31,7 +21,6 @@ export class FakeTimestamp {
 
 const clock = { now: () => Date.now() };
 
-/** Fixes "now" for serverTimestamp() and Timestamp.now(). */
 export function setFakeNow(fn: () => number): void {
   clock.now = fn;
 }
@@ -78,6 +67,9 @@ export class FakeSnapshot {
     readonly ref: FakeDocRef,
     private readonly value: Data | undefined
   ) {}
+  get createTime(): FakeTimestamp {
+    return this.ref.db.createTimes.get(this.ref.path) ?? new FakeTimestamp(0);
+  }
   get id(): string {
     return this.ref.id;
   }
@@ -91,6 +83,7 @@ export class FakeSnapshot {
 
 export class FakeFirestore {
   readonly docs = new Map<string, Data>();
+  readonly createTimes = new Map<string, FakeTimestamp>();
 
   collection(path: string): FakeCollectionRef {
     return new FakeCollectionRef(this, path);
@@ -112,15 +105,14 @@ export class FakeFirestore {
     return result;
   }
 
-  /** Raw document data, for assertions. */
   get(path: string): Data | undefined {
     const v = this.docs.get(path);
     return v === undefined ? undefined : clone(v);
   }
 
-  /** Seeds a document, bypassing everything. */
-  seed(path: string, data: Data): void {
+  seed(path: string, data: Data, createTime?: FakeTimestamp): void {
     this.docs.set(path, clone(data));
+    if (createTime) this.createTimes.set(path, createTime);
   }
 
   write(path: string, data: Data, mode: "set" | "merge" | "update"): void {
@@ -311,7 +303,6 @@ export class FakeTransaction {
   }
 }
 
-/** The instance the mocked `admin.firestore()` returns. */
 export let currentDb = new FakeFirestore();
 
 export function resetFakeFirestore(): FakeFirestore {

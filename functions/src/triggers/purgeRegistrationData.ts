@@ -29,10 +29,12 @@ async function listEventSlugs(): Promise<string[]> {
   return refs.map((ref) => ref.id);
 }
 
-function writtenAt(doc: Snapshot): number {
-  const data = doc.data();
-  const value = data.createdAt ?? data.importedAt;
-  return typeof value?.toMillis === "function" ? value.toMillis() : Infinity;
+function isDue(doc: Snapshot, endsAt: number, now: number): boolean {
+  const createdAt = doc.createTime.toMillis();
+  return (
+    createdAt <= endsAt + LATEST_PLAUSIBLE_DAYS * DAY_MS ||
+    now >= createdAt + PURGE_AFTER_DAYS * DAY_MS
+  );
 }
 
 async function auditSkipped(
@@ -89,17 +91,20 @@ function clearIdentityDocument(doc: Snapshot): Promise<unknown> {
   });
 }
 
-async function purgeEvent(slug: string, endsAt: number): Promise<void> {
+async function purgeEvent(
+  slug: string,
+  endsAt: number,
+  now: number
+): Promise<void> {
   const eventRef = admin.firestore().collection("events").doc(slug);
   const [credentials, roster] = await Promise.all([
     eventRef.collection("credentials").get(),
     eventRef.collection("roster").where("dni", ">", "").get(),
   ]);
 
-  const latest = endsAt + LATEST_PLAUSIBLE_DAYS * DAY_MS;
-  const isDue = (doc: Snapshot) => writtenAt(doc) <= latest;
-  const dueCredentials = credentials.docs.filter(isDue);
-  const dueRoster = roster.docs.filter(isDue);
+  const due = (doc: Snapshot) => isDue(doc, endsAt, now);
+  const dueCredentials = credentials.docs.filter(due);
+  const dueRoster = roster.docs.filter(due);
   const suspicious =
     credentials.size + roster.size - dueCredentials.length - dueRoster.length;
   if (suspicious > 0) {
@@ -142,7 +147,7 @@ export async function runRegistrationDataPurge(deps: PurgeDeps): Promise<void> {
       continue;
     }
     if (deps.now < event.endsAt + PURGE_AFTER_DAYS * DAY_MS) continue;
-    await purgeEvent(slug, event.endsAt);
+    await purgeEvent(slug, event.endsAt, deps.now);
   }
 }
 

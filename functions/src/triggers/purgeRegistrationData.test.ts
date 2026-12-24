@@ -74,21 +74,20 @@ const identity = {
 beforeEach(() => {
   db = resetFakeFirestore();
   h.audit.mockReset();
-  db.seed(CREDENTIAL, { ...person, ...identity, createdAt: at(-10) });
-  db.seed(BEVY, {
-    ...person,
-    ...identity,
-    credentialId: "c1",
-    checkedIn: true,
-    importedAt: at(-1),
-  });
-  db.seed(MANUAL, {
-    ...person,
-    ...identity,
-    source: "manual",
-    createdAt: at(0),
-  });
-  db.seed(PLAIN, { ...person, importedAt: at(-1), searchTokens: ["ana"] });
+  db.seed(CREDENTIAL, { ...person, ...identity }, at(-10));
+  db.seed(
+    BEVY,
+    {
+      ...person,
+      ...identity,
+      credentialId: "c1",
+      checkedIn: true,
+      importedAt: at(300),
+    },
+    at(-1)
+  );
+  db.seed(MANUAL, { ...person, ...identity, source: "manual" }, at(0));
+  db.seed(PLAIN, { ...person, searchTokens: ["ana"] }, at(-1));
 });
 
 describe("runRegistrationDataPurge", () => {
@@ -175,11 +174,16 @@ describe("runRegistrationDataPurge", () => {
     );
   });
 
-  it("keeps a record whose date is unknown, without blocking the rest", async () => {
-    db.seed("events/devfest/credentials/undated", { ...person });
+  it("holds a late record until it is a year old, without blocking the rest", async () => {
+    const LATE = "events/devfest/credentials/late";
+    db.seed(LATE, { ...person, ...identity }, at(90));
     await run(364);
-    expect(db.get("events/devfest/credentials/undated")).toBeDefined();
+    expect(db.get(LATE)).toBeDefined();
     expect(db.get(CREDENTIAL)).toBeUndefined();
+    await run(90 + 363);
+    expect(db.get(LATE)).toBeDefined();
+    await run(90 + 364);
+    expect(db.get(LATE)).toBeUndefined();
   });
 
   it("reports what could not be deleted", async () => {
