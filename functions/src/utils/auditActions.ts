@@ -58,6 +58,7 @@ export const AUDIT_ACTIONS = [
   "credential.create",
   "credential.image",
   "credential.images_purge",
+  "credential.data_purge",
   "credential.bevy_status",
   "credential.moderate_photo",
   "credential.email_retry",

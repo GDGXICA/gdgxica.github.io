@@ -11,20 +11,16 @@ Las **fotos del mural** son otra cosa: las publicadas se conservan como memoria
 del evento, sin plazo. Solo se borran las rechazadas, las retiradas y las que
 alguien pida borrar.
 
-Las imágenes de credenciales se borran solas. Los datos de inscripción **no**:
-dependen de que alguien siga este documento.
+Las imágenes de credenciales y los datos de inscripción se borran solos. Este
+documento explica cómo comprobarlo y qué hacer cuando algo falla.
 
 ## Cuándo
 
 | Momento                    | Acción                                        |
 | -------------------------- | --------------------------------------------- |
 | Evento + 90 días           | Automático: fotografías y tarjetas compuestas |
-| Evento + 12 meses          | Borrar los documentos de credencial completos |
+| Evento + 12 meses          | Automático: datos de inscripción y DNI        |
 | Cuando alguien lo solicite | Borrado individual, sin esperar plazo         |
-
-Agenda el recordatorio de los 12 meses en el calendario del equipo el mismo día
-que se cierra el evento. Es la única parte del procedimiento que depende de la
-memoria de alguien.
 
 ## Requisitos
 
@@ -85,27 +81,37 @@ gcloud storage rm --recursive \
 Después deja `photoPath` y `credentialImagePath` en `null` en cada documento de
 `events/<slug>/credentials`, y `photoStatus` en `"removed"` si tenía foto.
 
-## 2. Datos de inscripción, a los 12 meses
+## 2. Datos de inscripción, a los 12 meses (automático)
 
-Borra la subcolección completa del evento:
+`functions/src/triggers/purgeRegistrationData.ts` corre todos los días a las
+05:00 de Lima. Cuando pasan 364 días desde el fin del evento:
+
+- borra los documentos de `events/<slug>/credentials`;
+- en `events/<slug>/roster` deja en `null` `dni`, `dniNormalized` y
+  `credentialId`, y rehace `searchTokens` sin el DNI.
+
+**No borra** la lista de asistencia: el nombre, el correo y el check-in responden
+a otro plazo. Tampoco `credentialMeta`, que solo guarda un contador.
+
+**El borrado es definitivo.** Los respaldos diarios de Firestore se conservan 7
+días, así que los datos desaparecen también de ahí una semana después.
+
+### Cómo comprobarlo
+
+En `/admin/audit` queda una fila `credential.data_purge` por evento. Si algo
+falla, es de severidad `warning` y llega en el correo de alertas. Además de los
+`skipped` de la tabla anterior que hablan del evento, puede aparecer:
+
+| `details`                      | Qué pasó y qué hacer                                                                                                           |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `skipped: records_after_event` | Hay registros sin fecha o escritos más de 60 días después del evento. Revisa la fecha del evento; si es correcta, borra a mano |
+
+Para borrarlo a mano:
 
 ```bash
 firebase firestore:delete "events/<slug>/credentials" \
   --recursive --project appgdgica
 ```
-
-Y el contador, que ya no significa nada sin las credenciales:
-
-```bash
-firebase firestore:delete "events/<slug>/credentialMeta" \
-  --recursive --project appgdgica
-```
-
-**No borres** `events/<slug>/roster`: eso es el registro de asistencia
-importado de Bevy y responde a otro plazo. Si la conciliación estampó DNI en
-esas filas, límpialos por separado dejando en `null` los campos `dni`,
-`credentialId`, `dniVerified`, `dniVerifiedAt`, `dniMatchedName` y
-`dniMatchScore`.
 
 ## 3. Borrado a solicitud (derechos ARCO)
 

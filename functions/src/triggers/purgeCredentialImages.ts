@@ -19,7 +19,7 @@ export const CREDENTIAL_IMAGE_RETENTION_DAYS = 90;
 const PURGE_AFTER_DAYS = CREDENTIAL_IMAGE_RETENTION_DAYS - 1;
 const CONCURRENCY = 10;
 
-type SkipReason =
+export type SkipReason =
   | "event_unavailable"
   | "event_not_found"
   | "event_without_date"
@@ -50,7 +50,7 @@ async function auditSkipped(
   });
 }
 
-async function resolveEventEnd(
+export async function resolveEventEnd(
   slug: string,
   readEvent: PurgeDeps["readEvent"]
 ): Promise<{ endsAt: number } | { skipped: SkipReason }> {
@@ -58,7 +58,7 @@ async function resolveEventEnd(
   try {
     event = await readEvent(slug);
   } catch (err) {
-    logger.error("credential.images_purge.event_unavailable", { slug, err });
+    logger.error("credential.purge.event_unavailable", { slug, err });
     return { skipped: "event_unavailable" };
   }
   if (!event) return { skipped: "event_not_found" };
