@@ -1,6 +1,6 @@
 import { Request, Response } from "express";
 import * as admin from "firebase-admin";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { commitWithAuditLog } from "../utils/audit";
 import { AuthenticatedRequest } from "../middleware/auth";
 import { safeError } from "../middleware/validate";
@@ -28,18 +28,21 @@ function readReason(body: unknown): string | null {
   return trimmed;
 }
 
+function createdAtMillis(createdAt: unknown): number {
+  return createdAt instanceof Timestamp ? createdAt.toMillis() : 0;
+}
+
 export async function listUsers(_req: Request, res: Response) {
   try {
-    const snapshot = await admin
-      .firestore()
-      .collection("users")
-      .orderBy("createdAt", "desc")
-      .get();
+    const snapshot = await admin.firestore().collection("users").get();
 
-    const users = snapshot.docs.map((doc) => ({
-      ...doc.data(),
-      uid: doc.id,
-    }));
+    const users = [...snapshot.docs]
+      .sort(
+        (a, b) =>
+          createdAtMillis(b.data().createdAt) -
+          createdAtMillis(a.data().createdAt)
+      )
+      .map((doc) => ({ ...doc.data(), uid: doc.id }));
     res.json({ success: true, data: users });
   } catch (err) {
     res.status(500).json({ success: false, error: safeError(err) });
