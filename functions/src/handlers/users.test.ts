@@ -66,15 +66,13 @@ function collectionRef(name: string) {
           .map(([, data]) => ({ data: () => data })),
       }),
     }),
-    orderBy: () => ({
-      get: async () => ({
-        docs: [...docs.entries()]
-          .filter(([path]) => path.startsWith(`${name}/`))
-          .map(([path, data]) => ({
-            id: path.split("/").pop() as string,
-            data: () => data,
-          })),
-      }),
+    get: async () => ({
+      docs: [...docs.entries()]
+        .filter(([path]) => path.startsWith(`${name}/`))
+        .map(([path, data]) => ({
+          id: path.split("/").pop() as string,
+          data: () => data,
+        })),
     }),
   };
 }
@@ -86,9 +84,18 @@ vi.mock("firebase-admin", () => ({
   }),
 }));
 
+const { FakeTimestamp } = vi.hoisted(() => ({
+  FakeTimestamp: class {
+    constructor(private readonly ms: number) {}
+    toMillis() {
+      return this.ms;
+    }
+  },
+}));
+
 vi.mock("firebase-admin/firestore", () => ({
   FieldValue: { serverTimestamp: () => "__TS__" },
-  Timestamp: class {},
+  Timestamp: FakeTimestamp,
 }));
 
 vi.mock("firebase-functions", () => ({
@@ -163,6 +170,18 @@ describe("listUsers", () => {
 
     const users = res.__body?.data as { uid: string }[];
     expect(users.map((u) => u.uid)).toEqual(["impostor", "sin-uid"]);
+  });
+
+  it("incluye las cuentas sin fecha de alta y ordena el resto de nueva a antigua", async () => {
+    seed("sin-fecha", { role: "admin" });
+    seed("antigua", { role: "member", createdAt: new FakeTimestamp(1_000) });
+    seed("nueva", { role: "member", createdAt: new FakeTimestamp(2_000) });
+
+    const res = buildRes();
+    await handler.listUsers(buildReq("admin", "", {}), res);
+
+    const users = res.__body?.data as { uid: string }[];
+    expect(users.map((u) => u.uid)).toEqual(["nueva", "antigua", "sin-fecha"]);
   });
 });
 
