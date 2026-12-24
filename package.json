@@ -54,7 +54,7 @@
     "@vitest/ui": "^5.1.1",
     "eslint": "^10.10.0",
     "eslint-plugin-astro": "^3.0.1",
-    "firebase-tools": "^15.38.1",
+    "firebase-tools": "^15.40.0",
     "husky": "^9.1.7",
     "jsdom": "^31.0.1",
     "lint-staged": "^17.0.7",
