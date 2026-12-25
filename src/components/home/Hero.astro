@@ -1,5 +1,10 @@
 ---
-import { COLIBRI_STROKE, colibriPath, colibriViewBox } from "@/lib/colibri";
+import colibriSquare from "@/assets/hero/colibri-square.webp";
+import colibriTall from "@/assets/hero/colibri-tall.webp";
+import colibriWide from "@/assets/hero/colibri-wide.webp";
+import huacachinaSquare from "@/assets/hero/huacachina-square.webp";
+import huacachinaTall from "@/assets/hero/huacachina-tall.webp";
+import huacachinaWide from "@/assets/hero/huacachina-wide.webp";
 import { getEventDates } from "@/utils/eventDates";
 import { hourRange, shortVenue, surveyDate } from "@/utils/eventShort";
 import NButton from "@/components/night/NButton.astro";
@@ -59,53 +64,88 @@ const instruments = [
   { value: `${stats.totalSpeakers}`, label: "speakers invitados" },
 ];
 
-const path = colibriPath();
+const places = [
+  {
+    id: "colibri",
+    caption: "Colibrí, líneas de Nazca · 14°41′ S 75°08′ O",
+    wide: colibriWide,
+    square: colibriSquare,
+    tall: colibriTall,
+  },
+  {
+    id: "huacachina",
+    caption: "Oasis de Huacachina, Ica · 14°05′ S 75°46′ O",
+    wide: huacachinaWide,
+    square: huacachinaSquare,
+    tall: huacachinaTall,
+  },
+];
 ---
 
-<section class="hero" data-hero aria-labelledby="hero-title">
+<section
+  class="hero"
+  data-hero
+  data-place="colibri"
+  aria-labelledby="hero-title"
+>
   <div class="hero__stage" data-stage>
     <div class="hero__scene" aria-hidden="true" data-scene>
       <canvas class="hero__canvas" data-scene-canvas></canvas>
-      <div class="hero__plateau">
-        <svg viewBox={colibriViewBox(14)}>
-          <defs>
-            <pattern
-              id="hero-grid"
-              width="10"
-              height="10"
-              patternUnits="userSpaceOnUse"
-            >
-              <path
-                d="M10 0H0V10"
-                fill="none"
-                stroke="#3b4c6b"
-                stroke-width="0.35"></path>
-            </pattern>
-          </defs>
-          <rect
-            x="-200"
-            y="-200"
-            width="400"
-            height="400"
-            fill="url(#hero-grid)"></rect>
-          <path
-            d={path}
-            fill="none"
-            stroke="#d4ad62"
-            stroke-width={COLIBRI_STROKE}
-            stroke-linejoin="round"
-            stroke-linecap="round"></path>
-        </svg>
-      </div>
+      {
+        places.map((place) => (
+          <template data-poster={place.id}>
+            <picture>
+              <source media="(min-aspect-ratio: 5/4)" srcset={place.wide.src} />
+              <source
+                media="(min-aspect-ratio: 3/4)"
+                srcset={place.square.src}
+              />
+              <img
+                class="hero__poster"
+                src={place.tall.src}
+                alt=""
+                fetchpriority="high"
+                data-scene-poster
+              />
+            </picture>
+          </template>
+        ))
+      }
+      <noscript>
+        <picture>
+          <source media="(min-aspect-ratio: 5/4)" srcset={places[0].wide.src} />
+          <source
+            media="(min-aspect-ratio: 3/4)"
+            srcset={places[0].square.src}
+          />
+          <img
+            class="hero__poster"
+            src={places[0].tall.src}
+            alt=""
+            fetchpriority="high"
+            data-scene-poster
+          />
+        </picture>
+      </noscript>
     </div>
+    <script is:inline data-astro-rerun>
+      (() => {
+        const hero = document.querySelector("[data-hero]");
+        const holder = hero && hero.querySelector("[data-scene]");
+        if (!holder || holder.querySelector("[data-scene-poster]")) return;
+        const place = Math.random() < 0.5 ? "colibri" : "huacachina";
+        const poster = holder.querySelector(`[data-poster="${place}"]`);
+        hero.dataset.place = place;
+        holder.prepend(document.importNode(poster.content, true));
+      })();
+    </script>
 
     <div class="n-container hero__inner">
-      <div class="hero__act hero__act--intro" data-act="intro">
+      <div class="hero__copy">
         <div class="hero__intro">
-          <h1 id="hero-title" class="hero__title">GDG Ica</h1>
-          <p class="hero__dim n-mono">
-            <span>Google Developer Group · Ica, Perú</span>
-          </p>
+          <h1 id="hero-title" class="hero__title">
+            Google Developer Group Ica
+          </h1>
           <p class="hero__lead">
             Una comunidad abierta y gratuita para aprender tecnología.
           </p>
@@ -153,7 +193,7 @@ const path = colibriPath();
                   </div>
                 </div>
               )}
-              <div class="readout__actions" data-flight-actions>
+              <div class="readout__actions">
                 {event.registerFormLink && (
                   <NButton href={event.registerFormLink}>
                     Regístrate gratis
@@ -166,7 +206,7 @@ const path = colibriPath();
             </article>
           ) : (
             <div class="hero__join">
-              <div class="hero__buttons" data-flight-actions>
+              <div class="hero__buttons">
                 <NButton href={communityUrl}>Únete a la comunidad</NButton>
                 <NButton variant="ghost" href="/events/">
                   Ver eventos pasados
@@ -180,24 +220,27 @@ const path = colibriPath();
         }
       </div>
 
-      <div class="hero__act hero__act--oasis" data-act="oasis" hidden>
-        <p class="hero__say">
-          Charlas, talleres y study jams durante el año, y una vez al año el
-          DevFest. Todo es gratuito.
+      <div class="hero__view n-mono">
+        <p class="hero__caption">
+          {
+            places.map((place) => (
+              <span data-for={place.id}>{place.caption}</span>
+            ))
+          }
         </p>
-        <div class="hero__buttons">
-          <NButton href={communityUrl}>Únete a la comunidad</NButton>
-          <NButton variant="ghost" href="/events/">Ver los eventos</NButton>
+        <div
+          class="hero__camera"
+          role="group"
+          aria-label="Cámara de la escena. Usa las flechas para girarla."
+          tabindex="0"
+          data-camera
+          hidden
+        >
+          <span data-camera-hint>Arrastra para girar la cámara</span>
+          <button type="button" class="hero__reset" data-camera-reset hidden>
+            Volver a la vista inicial
+          </button>
         </div>
-      </div>
-
-      <div class="hero__survey">
-        <p class="hero__hint n-mono" data-flight-hint hidden>
-          Baja y vuela a Huacachina
-        </p>
-        <p class="hero__caption n-mono" data-scene-caption>
-          Colibrí, líneas de Nazca · 14°41′ S 75°08′ O
-        </p>
       </div>
     </div>
 
@@ -216,39 +259,10 @@ const path = colibriPath();
   </div>
 </section>
 
-<script is:inline>
-  (() => {
-    const hero = document.querySelector("[data-hero]");
-    const connection = navigator.connection;
-    if (
-      !hero ||
-      (connection && connection.saveData) ||
-      !("WebGL2RenderingContext" in window) ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    ) {
-      return;
-    }
-    hero.classList.add("is-flight");
-    const intro = hero.querySelector("[data-act='intro']");
-    if (!intro) return;
-    const gap = parseFloat(getComputedStyle(intro).rowGap) || 0;
-    let needed = -gap;
-    for (const part of intro.children) needed += part.offsetHeight + gap;
-    if (needed > intro.clientHeight + 1) hero.classList.remove("is-flight");
-  })();
-</script>
-
 <style>
   .hero {
-    --flight: 0;
-    --veil: clamp(0, calc(1 - var(--flight) / 0.3), 1);
-    --statement: clamp(1.5rem, 1.15rem + 1.4vw, 2.25rem);
     position: relative;
     isolation: isolate;
-  }
-
-  .hero.is-flight {
-    height: calc((100svh - 4rem) * 3.4);
   }
 
   .hero__stage {
@@ -259,26 +273,29 @@ const path = colibriPath();
     overflow: clip;
   }
 
-  .hero.is-flight .hero__stage {
-    position: sticky;
-    top: 4rem;
-    height: calc(100svh - 4rem);
-    min-height: 0;
-  }
-
   .hero__scene {
     position: absolute;
     z-index: -1;
     inset: 0;
   }
 
-  .hero__canvas {
+  .hero__scene :global(.hero__poster) {
     position: absolute;
     inset: 0;
     width: 100%;
     height: 100%;
+    object-fit: cover;
+    object-position: 70% 60%;
+  }
+
+  .hero__canvas {
+    position: absolute;
+    z-index: 1;
+    inset: 0;
+    width: 100%;
+    height: 100%;
     opacity: 0;
-    transition: opacity 1400ms ease;
+    transition: opacity 900ms ease;
   }
 
   .hero__scene.is-live .hero__canvas {
@@ -287,6 +304,7 @@ const path = colibriPath();
 
   .hero__scene::after {
     position: absolute;
+    z-index: 2;
     inset: 0;
     background:
       linear-gradient(
@@ -300,32 +318,6 @@ const path = colibriPath();
     pointer-events: none;
   }
 
-  .hero__plateau {
-    position: absolute;
-    top: 16%;
-    right: -4%;
-    bottom: 12%;
-    left: 30%;
-    perspective: 700px;
-    transition: opacity 400ms ease;
-  }
-
-  .hero__scene.is-live .hero__plateau {
-    opacity: 0;
-  }
-
-  .hero__plateau svg {
-    width: 100%;
-    height: 100%;
-    transform: rotateX(60deg) scale(1.35);
-    transform-origin: 50% 60%;
-  }
-
-  .hero.is-flight .hero__plateau svg {
-    transform: rotateX(calc(60deg - 60deg * min(1, var(--flight) / 0.3)))
-      scale(1.35);
-  }
-
   .hero__inner {
     position: relative;
     display: grid;
@@ -336,92 +328,36 @@ const path = colibriPath();
     padding-block: clamp(1.5rem, 4.5vh, 3.5rem) clamp(1.25rem, 3vh, 2.25rem);
   }
 
-  .hero__act {
+  .hero__copy {
     display: flex;
-    min-height: 0;
     flex-direction: column;
     grid-column: 1;
     grid-row: 1 / -1;
     justify-content: space-between;
-    gap: clamp(1rem, 3svh, 2rem);
-  }
-
-  .hero__act[hidden] {
-    display: none;
-  }
-
-  .hero__act--oasis {
-    justify-content: flex-end;
-    gap: 1.75rem;
-  }
-
-  .hero.is-flight .hero__act--intro {
-    opacity: clamp(0, calc(1 - (var(--flight) - 0.05) / 0.1), 1);
-    translate: 0 calc(var(--flight) * -6rem);
-  }
-
-  .hero.is-flight .hero__act--oasis {
-    opacity: clamp(0, calc((var(--flight) - 0.8) / 0.14), 1);
-    translate: 0 calc((1 - var(--flight)) * 4rem);
+    gap: clamp(1.5rem, 4svh, 2.5rem);
   }
 
   .hero__title {
+    max-width: 9.5em;
     margin: 0;
-    color: color-mix(in oklab, var(--ochre), #fff 30%);
+    color: var(--ink);
     font-family: var(--font-display);
-    font-size: min(var(--step-display), 17svh);
-    font-weight: 700;
-    letter-spacing: -0.045em;
-    line-height: 0.88;
-    text-shadow:
-      0 0 2px rgb(255 214 140 / 0.35),
-      0 0 28px rgb(212 173 98 / 0.4);
-  }
-
-  .hero__dim {
-    display: flex;
-    width: min(100%, 26rem);
-    align-items: center;
-    gap: 0.75rem;
-    margin: 1.1rem 0 0;
-    color: var(--ochre);
-    white-space: nowrap;
-    animation: hero-rise 900ms 120ms var(--ease-out) both;
-  }
-
-  .hero__dim::before,
-  .hero__dim::after {
-    height: 10px;
-    flex: 1;
-    border-color: var(--ochre);
-    border-style: solid;
-    background: linear-gradient(var(--ochre), var(--ochre)) center / 100% 1.5px
-      no-repeat;
-    content: "";
-  }
-
-  .hero__dim::before {
-    border-width: 0 0 0 1.5px;
-  }
-
-  .hero__dim::after {
-    border-width: 0 1.5px 0 0;
+    font-size: clamp(2.6rem, 1.5rem + 4.2vw, 5.25rem);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1;
+    text-wrap: balance;
   }
 
   .hero__lead {
-    max-width: 24ch;
-    margin: 1.4rem 0 0;
+    max-width: 30ch;
+    margin: 1.25rem 0 0;
     color: var(--ink);
-    font-size: var(--statement);
-    font-weight: 500;
-    letter-spacing: -0.02em;
-    line-height: 1.18;
+    font-size: var(--step-lead);
+    font-weight: 400;
+    letter-spacing: -0.01em;
+    line-height: 1.35;
     text-wrap: pretty;
-    animation: hero-rise 900ms 200ms var(--ease-out) both;
-  }
-
-  .hero__join {
-    animation: hero-rise 900ms 300ms var(--ease-out) both;
   }
 
   .hero__buttons {
@@ -441,22 +377,9 @@ const path = colibriPath();
     font-size: var(--step-small);
   }
 
-  .hero__say {
-    max-width: 22ch;
-    margin: 0;
-    color: var(--ink);
-    font-size: var(--statement);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.12;
-    text-shadow: 0 1px 20px rgb(7 11 22 / 0.9);
-    text-wrap: balance;
-  }
-
   .readout {
     padding: clamp(1rem, 0.8rem + 0.8vw, 1.5rem);
     background: rgb(12 19 34 / 0.92);
-    animation: hero-rise 900ms 160ms var(--ease-out) both;
   }
 
   .readout__head {
@@ -480,7 +403,7 @@ const path = colibriPath();
     align-items: center;
     gap: 0.5rem;
     margin: 0;
-    color: var(--ochre);
+    color: var(--ink);
   }
 
   .readout__status::before {
@@ -553,48 +476,65 @@ const path = colibriPath();
     white-space: nowrap;
   }
 
-  .hero__survey {
+  .hero__view {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     grid-column: 2;
     grid-row: 2;
-    align-items: center;
+    align-items: flex-end;
     align-self: end;
-    justify-content: flex-end;
     justify-self: end;
-    gap: 0.6rem;
+    gap: 0.4rem;
+    color: var(--muted);
   }
 
-  .hero__hint,
-  .hero__caption {
+  .hero__caption,
+  .hero__camera {
     margin: 0;
     padding: 0.3rem 0.6rem;
     border-radius: var(--radius-sm);
     background: rgb(7 11 22 / 0.82);
-    color: var(--muted);
   }
 
-  .hero__hint {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.5rem;
-    color: var(--ochre);
-    opacity: clamp(0, calc(1 - var(--flight) / 0.05), 1);
-  }
-
-  .hero__hint[hidden] {
+  .hero__camera[hidden] {
     display: none;
   }
 
-  .hero__hint::after {
-    width: 0.5rem;
-    height: 0.5rem;
-    border-right: 1.5px solid currentcolor;
-    border-bottom: 1.5px solid currentcolor;
-    content: "";
-    rotate: 45deg;
-    translate: 0 -0.15rem;
-    animation: hint-nudge 1.8s ease-in-out infinite;
+  .hero__camera:focus-visible,
+  .hero__reset:focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .hero__reset {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    cursor: pointer;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+  }
+
+  .hero.can-orbit .hero__stage {
+    cursor: grab;
+    touch-action: pan-y pinch-zoom;
+  }
+
+  .hero.can-orbit
+    :is(.hero__title, .hero__lead, .hero__note, .readout, .hero__instruments) {
+    cursor: auto;
+  }
+
+  .hero.is-orbiting .hero__stage {
+    cursor: grabbing;
+    user-select: none;
+  }
+
+  .hero[data-place="colibri"] [data-for="huacachina"],
+  .hero[data-place="huacachina"] [data-for="colibri"] {
+    display: none;
   }
 
   .hero__instruments {
@@ -621,7 +561,7 @@ const path = colibriPath();
   }
 
   .hero__instruments dt {
-    color: var(--ochre);
+    color: var(--ink);
     font-size: var(--step-lead);
   }
 
@@ -630,22 +570,9 @@ const path = colibriPath();
     color: var(--muted);
   }
 
-  @keyframes hero-rise {
-    from {
-      opacity: 0;
-      transform: translateY(20px);
-    }
-  }
-
   @keyframes status-pulse {
     50% {
       opacity: 0.35;
-    }
-  }
-
-  @keyframes hint-nudge {
-    50% {
-      translate: 0 0.1rem;
     }
   }
 
@@ -659,30 +586,14 @@ const path = colibriPath();
       background:
         linear-gradient(
           180deg,
-          rgb(7 11 22 / calc(0.88 * var(--veil))) 0%,
-          rgb(7 11 22 / calc(0.55 * var(--veil))) 20%,
+          rgb(7 11 22 / 0.88) 0%,
+          rgb(7 11 22 / 0.55) 20%,
           rgb(7 11 22 / 0) 34%
         ),
         linear-gradient(0deg, rgb(7 11 22 / 0.8) 0%, rgb(7 11 22 / 0) 36%);
     }
 
-    .hero__act--intro:has(.readout) .hero__dim,
-    .hero__act--intro:has(.readout) .readout__bar {
-      display: none;
-    }
-
-    .hero__act--intro:has(.readout) .readout__seats p {
-      margin-bottom: 0;
-    }
-
-    .hero__plateau {
-      top: 32%;
-      right: -6%;
-      bottom: 34%;
-      left: -6%;
-    }
-
-    .hero__survey {
+    .hero__view {
       display: none;
     }
 
@@ -707,7 +618,6 @@ const path = colibriPath();
   }
 
   @media (max-height: 720px) {
-    .hero__dim,
     .readout__bar {
       display: none;
     }
@@ -726,48 +636,41 @@ const path = colibriPath();
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .hero__lead,
-    .hero__dim,
-    .hero__join,
-    .readout {
-      animation-name: hero-fade;
-    }
-
-    .readout__status::before,
-    .hero__hint::after {
+    .readout__status::before {
       animation: none;
-    }
-
-    @keyframes hero-fade {
-      from {
-        opacity: 0;
-      }
     }
   }
 </style>
 
 <script>
-  import type { TransitionBeforeSwapEvent } from "astro:transitions/client";
-  import type { SceneController } from "@/scripts/desert-scene";
+  import type { SceneController, ScenePlace } from "@/scripts/desert-scene";
 
   let scene: SceneController | null = null;
-  let release: (() => void) | null = null;
 
-  const ENTRANCE_WAIT_MS = 2200;
-  const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
-  const CAPTIONS = {
-    colibri: "Colibrí, líneas de Nazca · 14°41′ S 75°08′ O",
-    huacachina: "Oasis de Huacachina, Ica · 14°05′ S 75°46′ O",
+  const STATIC_CONTENT =
+    "a, button, h1, .hero__intro p, .hero__note, .readout, .hero__view, .hero__instruments";
+  const DRAG_TURN = Math.PI * 1.3;
+  const DRAG_TILT = Math.PI * 0.45;
+  const KEY_TURNS: Record<string, [number, number]> = {
+    ArrowLeft: [-0.16, 0],
+    ArrowRight: [0.16, 0],
+    ArrowUp: [0, 0.1],
+    ArrowDown: [0, -0.1],
   };
+  const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
 
-  const wait = (ms: number) =>
-    new Promise<void>((resolve) => window.setTimeout(resolve, ms));
-
-  function canUseWebGL(): boolean {
+  function wantsMotion(): boolean {
     const connection = (
       navigator as Navigator & { connection?: { saveData?: boolean } }
     ).connection;
-    if (connection?.saveData) return false;
+    return (
+      !connection?.saveData &&
+      window.matchMedia("(min-width: 768px)").matches &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
+  function canUseWebGL(): boolean {
     try {
       const probe = document.createElement("canvas");
       const options = { failIfMajorPerformanceCaveat: true };
@@ -787,155 +690,111 @@ const path = colibriPath();
     }
   }
 
-  function entranceSettled(hero: HTMLElement): Promise<unknown> {
-    const intro = hero.querySelector("[data-act='intro']");
-    const finite = (intro?.getAnimations({ subtree: true }) ?? []).filter(
-      (animation) =>
-        Number.isFinite(animation.effect?.getComputedTiming().endTime)
-    );
-    return Promise.race([
-      Promise.allSettled(finite.map((animation) => animation.finished)),
-      wait(ENTRANCE_WAIT_MS),
-    ]);
-  }
-
-  function wantsFlight(): boolean {
-    const connection = (
-      navigator as Navigator & { connection?: { saveData?: boolean } }
-    ).connection;
-    return (
-      !connection?.saveData &&
-      "WebGL2RenderingContext" in window &&
-      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
-  }
-
-  function startScene(hero: HTMLElement) {
+  function cameraControls(hero: HTMLElement, mounted: SceneController) {
     const stage = hero.querySelector<HTMLElement>("[data-stage]");
+    const camera = hero.querySelector<HTMLElement>("[data-camera]");
+    const hint = hero.querySelector<HTMLElement>("[data-camera-hint]");
+    const reset = hero.querySelector<HTMLElement>("[data-camera-reset]");
+    if (!stage || !camera || !hint || !reset) return;
+
+    const setMoved = (moved: boolean) => {
+      hint.hidden = moved;
+      reset.hidden = !moved;
+    };
+    const turn = (azimuth: number, pitch: number) => {
+      mounted.orbit(azimuth, pitch);
+      setMoved(true);
+    };
+    const goHome = () => {
+      mounted.reset();
+      if (document.activeElement === reset) camera.focus();
+      setMoved(false);
+    };
+
+    let held: { id: number; x: number; y: number } | null = null;
+    stage.addEventListener("pointerdown", (event) => {
+      const target = event.target as Element;
+      if (
+        held ||
+        event.button !== 0 ||
+        !hero.classList.contains("can-orbit") ||
+        target.closest(STATIC_CONTENT)
+      )
+        return;
+      held = { id: event.pointerId, x: event.clientX, y: event.clientY };
+      stage.setPointerCapture(event.pointerId);
+      hero.classList.add("is-orbiting");
+    });
+    stage.addEventListener("pointermove", (event) => {
+      if (held?.id !== event.pointerId) return;
+      const dx = event.clientX - held.x;
+      const dy = event.clientY - held.y;
+      if (!dx && !dy) return;
+      held.x = event.clientX;
+      held.y = event.clientY;
+      turn(
+        (-dx / stage.clientWidth) * DRAG_TURN,
+        (dy / stage.clientHeight) * DRAG_TILT
+      );
+    });
+    const release = (event: PointerEvent) => {
+      if (held?.id !== event.pointerId) return;
+      held = null;
+      hero.classList.remove("is-orbiting");
+    };
+    stage.addEventListener("pointerup", release);
+    stage.addEventListener("pointercancel", release);
+    stage.addEventListener("lostpointercapture", release);
+
+    reset.addEventListener("click", goHome);
+    camera.addEventListener("keydown", (event) => {
+      const move = KEY_TURNS[event.key];
+      if (event.key === "Home") goHome();
+      else if (move) turn(move[0], move[1]);
+      else return;
+      event.preventDefault();
+    });
+  }
+
+  async function startScene(hero: HTMLElement) {
     const holder = hero.querySelector<HTMLElement>("[data-scene]");
     const canvas = hero.querySelector<HTMLCanvasElement>("[data-scene-canvas]");
-    const caption = hero.querySelector<HTMLElement>("[data-scene-caption]");
-    const hint = hero.querySelector<HTMLElement>("[data-flight-hint]");
-    const intro = hero.querySelector<HTMLElement>("[data-act='intro']");
-    const oasis = hero.querySelector<HTMLElement>("[data-act='oasis']");
-    const controls = [
-      ...(intro?.querySelectorAll<HTMLElement>("[data-flight-actions]") ?? []),
-    ];
-    if (!stage || !holder || !canvas) return;
+    const poster = hero.querySelector<HTMLImageElement>("[data-scene-poster]");
+    if (!holder || !canvas || !poster || !wantsMotion()) return;
 
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let flying = false;
-    let live = false;
-    let place: keyof typeof CAPTIONS = "colibri";
-    let ticking = false;
-
-    const fits = () => {
-      if (!intro) return true;
-      const gap = parseFloat(getComputedStyle(intro).rowGap) || 0;
-      let needed = -gap;
-      for (const part of intro.children) {
-        needed += (part as HTMLElement).offsetHeight + gap;
-      }
-      return needed <= intro.clientHeight + 1;
-    };
-
-    const measure = () => {
-      const track = hero.getBoundingClientRect();
-      const box = stage.getBoundingClientRect();
-      const room = track.height - box.height;
-      if (room < 1) return 0;
-      return Math.min(1, Math.max(0, (box.top - track.top) / room));
-    };
-
-    const apply = () => {
-      ticking = false;
-      const progress = flying ? measure() : 0;
-      hero.style.setProperty("--flight", progress.toFixed(4));
-      scene?.setFlight(progress);
-      const next = live && progress > 0.45 ? "huacachina" : "colibri";
-      if (next !== place) {
-        place = next;
-        if (caption) caption.textContent = CAPTIONS[next];
-      }
-      controls.forEach((item) =>
-        item.toggleAttribute("inert", progress > 0.16)
-      );
-      oasis?.toggleAttribute("inert", progress < 0.8);
-    };
-    const onScroll = () => {
-      if (ticking) return;
-      ticking = true;
-      requestAnimationFrame(apply);
-    };
-    const onResize = () => {
-      if (flying && !fits()) land();
-      else onScroll();
-    };
-
-    function land() {
-      flying = false;
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("resize", onResize);
-      hero.classList.remove("is-flight");
-      oasis?.setAttribute("hidden", "");
-      hint?.setAttribute("hidden", "");
-      apply();
-    }
-    const fly = () => {
-      hero.classList.add("is-flight");
-      if (!fits()) {
-        land();
-        return;
-      }
-      flying = true;
-      oasis?.removeAttribute("hidden");
-      window.addEventListener("scroll", onScroll, { passive: true });
-      window.addEventListener("resize", onResize);
-      apply();
-    };
-    release = land;
-
-    if (wantsFlight()) fly();
-    else land();
-
-    const load = () =>
-      import("@/scripts/desert-scene")
-        .then(({ mountDesertScene }) => {
-          if (!canvas.isConnected) return;
-          scene = mountDesertScene(canvas, {
-            still,
-            onReady: () => {
-              holder.classList.add("is-live");
-              live = true;
-              if (flying) hint?.removeAttribute("hidden");
-              apply();
-            },
-            onLost: () => {
-              scene?.dispose();
-              scene = null;
-              live = false;
-              holder.classList.remove("is-live");
-              land();
-            },
-          });
-        })
-        .catch(() => {
-          live = false;
-          land();
-        });
-
-    entranceSettled(hero).then(() => {
+    try {
+      await poster.decode();
+      await new Promise<void>((resolve) => {
+        if ("requestIdleCallback" in window) {
+          window.requestIdleCallback(() => resolve(), { timeout: 2000 });
+        } else {
+          setTimeout(resolve, 300);
+        }
+      });
+      if (!canvas.isConnected || !canUseWebGL()) return;
+      const { mountDesertScene } = await import("@/scripts/desert-scene");
       if (!canvas.isConnected) return;
-      if (!canUseWebGL()) {
-        land();
-        return;
-      }
-      if ("requestIdleCallback" in window) {
-        window.requestIdleCallback(load, { timeout: 1500 });
-      } else {
-        setTimeout(load, 300);
-      }
-    });
+      const mounted = mountDesertScene(canvas, {
+        place: hero.dataset.place as ScenePlace,
+        poster,
+        onLive: (live) => {
+          holder.classList.toggle("is-live", live);
+          hero.classList.toggle("can-orbit", live);
+          const camera = hero.querySelector<HTMLElement>("[data-camera]");
+          if (camera) camera.hidden = !live;
+        },
+        onFail: () => {
+          window.setTimeout(() => {
+            mounted.dispose();
+            if (scene === mounted) scene = null;
+          }, 0);
+        },
+      });
+      cameraControls(hero, mounted);
+      scene = mounted;
+    } catch {
+      holder.classList.remove("is-live");
+    }
   }
 
   function countdown(hero: HTMLElement) {
@@ -958,13 +817,8 @@ const path = colibriPath();
     startScene(hero);
   });
 
-  document.addEventListener("astro:before-swap", (event) => {
-    release?.();
-    release = null;
+  document.addEventListener("astro:before-swap", () => {
     scene?.dispose();
     scene = null;
-    const incoming = (event as TransitionBeforeSwapEvent).newDocument;
-    const next = incoming.querySelector("[data-hero]");
-    if (next && wantsFlight()) next.classList.add("is-flight");
   });
 </script>

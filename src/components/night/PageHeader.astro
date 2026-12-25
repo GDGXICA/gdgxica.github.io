@@ -1,19 +1,6 @@
 ---
-/**
- * The head of every inner page: the page's name in the display face over a
- * survey dimension line, a lead, and optional actions. An `aside` slot takes
- * a figure or a panel on the right; a `strip` slot takes an instrument strip
- * (StatsBar) along the foot.
- *
- *   <PageHeader title="Eventos" label="Charlas, talleres y DevFest" lead="…">
- *     <Button …>…</Button>            ← actions
- *     <Fragment slot="aside">…</Fragment>
- *     <StatsBar slot="strip" stats={…} />
- *   </PageHeader>
- */
 interface Props {
   title: string;
-  /** Short text on the dimension line under the title. */
   label?: string;
   lead?: string;
 }
@@ -72,7 +59,6 @@ const hasStrip = Astro.slots.has("strip");
     isolation: isolate;
   }
 
-  /* A survey grid that fades out towards the copy and the foot. */
   .page-head__grid-bg {
     position: absolute;
     z-index: -1;
@@ -112,7 +98,7 @@ const hasStrip = Astro.slots.has("strip");
     align-items: center;
     gap: 0.75rem;
     margin: 1rem 0 0;
-    color: var(--ochre);
+    color: var(--muted);
     white-space: nowrap;
   }
 

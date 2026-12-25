@@ -1,13 +1,4 @@
 ---
-/**
- * One stop on an event's agenda timeline: the times in a fixed mono column,
- * a node on the rail, then the session and its speaker. Breaks and
- * networking are quieter stops with no speaker.
- *
- * Takes either the flat agenda's `time` ("08:30 AM - 09:30 AM") or a track
- * session's `startTime`/`endTime`, and renders an <li>: wrap rows in an <ol>.
- * Times are shown exactly as the data writes them, never reinterpreted.
- */
 interface Props {
   time?: string;
   startTime?: string;
@@ -19,7 +10,6 @@ interface Props {
   type?: string;
   duration?: string;
   isKeynote?: boolean;
-  /** Label the session type (Charla, Taller…): multi-track agendas only. */
   showType?: boolean;
   [key: string]: unknown;
 }
@@ -123,13 +113,10 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
 </li>
 
 <style>
-  /* Three columns: times, the rail, the session. The rail is drawn per row
-     so it runs unbroken from the first node to the last. */
   .slot {
     --time-col: 6.25rem;
     --rail-col: 1.25rem;
     --gap: 1rem;
-    /* centre of the title's first line, from the top of the row's content */
     --node-y: 0.75rem;
     position: relative;
     display: grid;
@@ -177,8 +164,6 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
     color: var(--muted);
   }
 
-  /* An ochre survey point, ringed in the ground colour so the rail stops
-     at its edge. */
   .slot__node {
     position: relative;
     z-index: 1;
@@ -216,7 +201,7 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
   }
 
   .slot__keynote {
-    color: var(--ochre);
+    color: var(--ink);
     font-weight: 600;
   }
 
@@ -241,7 +226,7 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
     display: grid;
     place-items: center;
     border: 1px solid var(--line-strong);
-    color: var(--ochre);
+    color: var(--ink);
     font-size: 0.8125rem;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -265,7 +250,6 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
     color: var(--muted);
   }
 
-  /* Breaks: a hollow point and muted type, so the talks carry the line. */
   .slot--quiet .slot__node {
     width: 0.5rem;
     height: 0.5rem;
@@ -285,7 +269,6 @@ const hasMeta = Boolean(typeLabel || duration || isKeynote);
     font-weight: 500;
   }
 
-  /* Phones: the times move above the title, the rail keeps its column. */
   @media (max-width: 560px) {
     .slot {
       grid-template-columns: var(--rail-col) minmax(0, 1fr);

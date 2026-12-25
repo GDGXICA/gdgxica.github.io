@@ -157,12 +157,10 @@ const metadata = {
 </Layout>
 
 <style>
-  /* ---- tiers ---- */
   .tier {
     padding-block: var(--section-gap);
   }
 
-  /* The wall follows the featured tier as part of the same survey. */
   .tier + .tier--wall {
     padding-top: 0;
   }
@@ -200,7 +198,6 @@ const metadata = {
     list-style: none;
   }
 
-  /* ---- why sponsor ---- */
   .why {
     padding-block: var(--section-gap);
     border-block: 1px solid var(--line);
@@ -239,7 +236,7 @@ const metadata = {
   }
 
   .why__index {
-    color: var(--ochre);
+    color: var(--muted);
   }
 
   .why__list h3 {
@@ -273,7 +270,6 @@ const metadata = {
     }
   }
 
-  /* On a phone the wall is a list of rows, divided by fine rules. */
   @media (max-width: 599px) {
     .tier__wall,
     .why__list {

@@ -1,9 +1,4 @@
 ---
-/**
- * What the featured slot on /events shows between seasons. Same panel and
- * plate as the featured event; the wait is drawn instead of spun: the Nazca
- * hummingbird is traced over the survey grid, one unbroken line, on a loop.
- */
 import NButton from "@/components/night/NButton.astro";
 import { COLIBRI_STROKE, colibriPath, colibriViewBox } from "@/lib/colibri";
 
@@ -62,7 +57,6 @@ const path = colibriPath();
     padding: clamp(0.75rem, 0.5rem + 0.8vw, 1.25rem);
   }
 
-  /* The featured event's plate, with no poster on it yet. */
   .soon__plate {
     position: relative;
     min-height: 24rem;
@@ -89,7 +83,6 @@ const path = colibriPath();
     opacity: 0.18;
   }
 
-  /* Drawn from the beak round to the beak, held, then lifted the same way. */
   .soon__trace {
     stroke-dasharray: 100 100;
     animation: soon-trace 9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
@@ -128,10 +121,9 @@ const path = colibriPath();
 
   .soon__loading p {
     margin: 0 0 0.55rem;
-    color: var(--ochre);
+    color: var(--muted);
   }
 
-  /* Where the featured event shows its seats: a bar with no figure yet. */
   .soon__bar {
     height: 4px;
     overflow: hidden;
@@ -205,7 +197,6 @@ const path = colibriPath();
     }
   }
 
-  /* Still: the figure complete, the bar resting at its start. */
   @media (prefers-reduced-motion: reduce) {
     .soon__trace,
     .soon__bar span {

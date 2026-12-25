@@ -1,9 +1,4 @@
 ---
-/**
- * An instrument strip: figures in mono ochre with their caption, divided by
- * fine rules. Same look as the strip at the foot of the home hero. `color`
- * is accepted for compatibility and ignored: figures are always ochre.
- */
 interface StatItem {
   value: string;
   label: string;
@@ -53,7 +48,7 @@ const { stats } = Astro.props;
   }
 
   .stats dt {
-    color: var(--ochre);
+    color: var(--ink);
     font-size: var(--step-lead);
   }
 

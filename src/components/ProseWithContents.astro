@@ -1,16 +1,4 @@
 ---
-/**
- * Long-form reading: the text in `.n-prose` at a reading measure, with a
- * contents rail beside it on wide screens (a disclosure above it on narrow
- * ones) when the text has enough sections to need one.
- *
- * The contents are never written by hand, so they cannot drift from the text:
- *  - pass `headings` when the body comes with its own (a forum post: the
- *    loader rendered it and its h2 already carry ids). The slot is then
- *    inserted untouched.
- *  - omit it for a page written in the repo (legal, credits): the slot is
- *    rendered, its h2 are read, and any h2 without an id gets one.
- */
 interface Heading {
   slug: string;
   text: string;
@@ -18,7 +6,6 @@ interface Heading {
 
 interface Props {
   headings?: Heading[];
-  /** Fewer sections than this and the rail is noise: it is left out. */
   minSections?: number;
 }
 
@@ -129,8 +116,6 @@ const pad = (n: number) => String(n + 1).padStart(2, "0");
     padding-block: clamp(2.5rem, 1.5rem + 4vw, 5rem) var(--section-gap);
   }
 
-  /* ---- the text ---- */
-  /* About 70 characters a line: 68ch of Bricolage runs nearer 85. */
   .reading__body {
     min-width: 0;
     max-width: 36em;
@@ -150,7 +135,6 @@ const pad = (n: number) => String(n + 1).padStart(2, "0");
     overflow-x: auto;
   }
 
-  /* ---- the contents ---- */
   .contents {
     margin: 0;
     padding: 0;
@@ -189,10 +173,9 @@ const pad = (n: number) => String(n + 1).padStart(2, "0");
   }
 
   .contents a[aria-current="true"] .contents__n {
-    color: var(--ochre);
+    color: var(--ink);
   }
 
-  /* narrow screens: a disclosure above the text */
   .reading__drawer {
     max-width: 36em;
     border: 1px solid var(--line);
@@ -296,8 +279,6 @@ const pad = (n: number) => String(n + 1).padStart(2, "0");
 </style>
 
 <script>
-  /* Marks the section being read in the contents. Without the script the
-     contents are plain links and still work. */
   let stop: AbortController | undefined;
 
   document.addEventListener("astro:page-load", () => {
