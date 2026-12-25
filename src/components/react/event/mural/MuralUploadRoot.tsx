@@ -242,7 +242,7 @@ export function MuralUploadRoot({ slug, headline, endsAt }: Props) {
           conservamos como memoria del evento, sin fecha de borrado. Puedes
           pedir que borremos la tuya cuando quieras.{" "}
           <a
-            href="/privacy-policy#fotos-del-mural"
+            href="/privacy-policy/#fotos-del-mural"
             target="_blank"
             rel="noopener noreferrer"
             className="n-link text-(--ink)"

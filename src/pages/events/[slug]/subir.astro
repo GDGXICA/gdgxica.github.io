@@ -18,7 +18,7 @@ const mural = event.data.mural!;
 <Layout
   title={`Sube tus fotos · ${event.data.name}`}
   description={`Comparte tus fotos de ${event.data.name} en la pantalla del evento.`}
-  url={`https://gdgica.com/events/${event.id}/subir`}
+  url={`https://gdgica.com/events/${event.id}/subir/`}
   noindex
 >
   <main class="subir">
@@ -41,7 +41,6 @@ const mural = event.data.mural!;
     isolation: isolate;
   }
 
-  /* The survey grid of the inner pages' heads, fading out behind the copy. */
   .subir__grid-bg {
     position: absolute;
     z-index: -1;

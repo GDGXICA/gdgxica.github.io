@@ -247,10 +247,10 @@ export function GcpCreditsPage({ config, initialNowMs }: Props) {
             Los enlaces de canje y la guía temporal ya no están activos.
           </p>
           <div className="mt-7 flex flex-wrap gap-3">
-            <a href={`/events/${config.eventSlug}`} className="nb">
+            <a href={`/events/${config.eventSlug}/`} className="nb">
               <span className="nb__label">Volver a {config.eventTitle}</span>
             </a>
-            <a href="/events" className="nb nb--ghost">
+            <a href="/events/" className="nb nb--ghost">
               <span className="nb__label">Ver más eventos</span>
             </a>
           </div>

@@ -96,7 +96,7 @@ export function AvatarPicker({
 
       <p className="text-sm leading-6 text-(--muted)">
         Mascotas de Go, Rust, Linux y Android usadas con licencia abierta.{" "}
-        <a href="/creditos" className="n-link text-(--ink)">
+        <a href="/creditos/" className="n-link text-(--ink)">
           Ver créditos y licencias
         </a>
         .

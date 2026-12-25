@@ -10,9 +10,6 @@ interface Props {
   photos: Photo[];
 }
 
-// Justified rows: every photo keeps its own shape and every photo in a row
-// shares one height, so the wall ends on a common baseline. Each item grows
-// in proportion to its aspect ratio, which is what keeps a row level.
 const photos = Astro.props.photos.map((photo) => {
   const size = publicImageSize(photo.src);
   return { ...photo, size, ratio: size ? size.width / size.height : 1.33 };
@@ -23,7 +20,7 @@ const photos = Astro.props.photos.map((photo) => {
   <div class="n-container">
     <div class="n-section-head" data-reveal>
       <h2 id="photos-title" class="n-head">La comunidad, en fotos</h2>
-      <a class="n-link" href="/about">Conoce al equipo</a>
+      <a class="n-link" href="/about/">Conoce al equipo</a>
     </div>
     <ul class="photos__wall" data-reveal>
       {

@@ -1,51 +1,32 @@
-/* Night theme for the public site: an aerial survey of the Nazca pampa.
- *
- * Scoped to `.theme-night`, which Layout sets on <body> for every public page;
- * the admin panel has its own layout and is untouched. The world: the pampa at night, stepped dark surfaces separated
- * by fine sand-coloured rules, the geoglyph's ochre for survey marks and
- * measured data, Google blue only on the action, and the four Google colours
- * only as category codes. Bricolage Grotesque is the voice; Geist Mono sets
- * every measured value (dates, hours, coordinates, counts). */
-
 @import "@fontsource-variable/bricolage-grotesque/opsz.css";
 @import "@fontsource-variable/geist-mono";
-
-/* The display face for the name: Chakra Petch, whose cut corners match
- * the chamfered buttons and command bar. Only the latin 700 cut is used. */
 @import "@fontsource/chakra-petch/latin-700.css";
 
 .theme-night {
-  /* ground and stepped surfaces */
   --night: #070b16;
   --surface-1: #0c1322;
   --surface-2: #121b2f;
   --surface-3: #1a2540;
   --line: rgb(236 235 226 / 0.1);
   --line-strong: rgb(236 235 226 / 0.2);
-  /* ink */
   --ink: #ecebe2;
   --muted: #a3abbd;
-  /* the geoglyph */
   --ochre: #d4ad62;
   --ochre-ink: #070b16;
-  /* paper: only the credential is a physical object */
   --paper: #ecebe2;
   --paper-ink: #0a1021;
   --paper-muted: #46516a;
-  /* Google, as category codes */
   --g-blue: #2463eb;
   --g-red: #ef4444;
   --g-yellow: #ebb308;
   --g-green: #16a34a;
-  /* the one action colour */
   --accent: #2463eb;
-  --accent-hover: #3a75f2;
+  --accent-hover: #2f6cef;
   --accent-ink: #ffffff;
 
   --radius: 10px;
   --radius-sm: 6px;
 
-  /* type: five steps */
   --step-small: clamp(0.875rem, 0.85rem + 0.1vw, 0.9375rem);
   --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
   --step-lead: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
@@ -59,9 +40,6 @@
   --section-gap: clamp(4.5rem, 2.5rem + 6vw, 8.5rem);
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* The light theme's Tailwind tokens, remapped so any utility still using
-     them (text-primary, bg-section, border-gray-custom…) reads on the night
-     ground instead of vanishing. New work uses the tokens above. */
   --color-primary: var(--ink);
   --color-secondary: var(--muted);
   --color-tertiary: #8a93a6;
@@ -90,6 +68,32 @@
   outline-offset: 3px;
 }
 
+.skip-link {
+  position: fixed;
+  top: 0.5rem;
+  left: 0.5rem;
+  z-index: 50;
+  padding: 0.75rem 1.25rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-weight: 600;
+  text-decoration: none;
+  transform: translateY(-200%);
+}
+
+.skip-link:focus-visible {
+  transform: none;
+}
+
+#contenido {
+  scroll-margin-top: 5.5rem;
+}
+
+#contenido:focus-visible {
+  outline: none;
+}
+
 .n-container {
   width: 100%;
   max-width: 1440px;
@@ -113,7 +117,6 @@
   text-wrap: balance;
 }
 
-/* Page titles: the display face at a page's scale, in ink. */
 .n-page-title {
   margin: 0;
   font-family: var(--font-display);
@@ -124,9 +127,7 @@
   text-wrap: balance;
 }
 
-/* Long-form text: forum posts, legal pages, event descriptions. */
 .n-prose {
-  /* about 70 characters a line in Bricolage */
   max-width: 36em;
   color: var(--ink);
   font-size: var(--step-body);
@@ -174,7 +175,6 @@
   color: var(--ochre);
 }
 
-/* The base reset removes list markers; prose wants them back. */
 .n-prose ul,
 .n-prose ol {
   padding-left: 1.3em;
@@ -265,7 +265,6 @@
   color: var(--muted);
 }
 
-/* Measured values. Normal case at a readable size: data, not costume. */
 .n-mono {
   font-family: var(--font-mono);
   font-size: var(--step-small);
@@ -273,8 +272,6 @@
   letter-spacing: 0;
 }
 
-/* A survey panel: one surface step, a fine rule, and registration marks in
- * two opposite corners. */
 .n-panel {
   position: relative;
   border: 1px solid var(--line);
@@ -307,9 +304,6 @@
   border-bottom-right-radius: var(--radius);
 }
 
-/* Buttons: one chamfered shape, two weights. The label and an icon cell
- * split by a fine rule, the way an instrument panel labels its keys; on
- * hover a band of light sweeps across and the arrow steps forward. */
 .nb {
   --cut: 10px;
   position: relative;
@@ -361,10 +355,11 @@
   background: var(--accent-hover);
 }
 
-/* The clip would cut an outline off, so focus draws inside the shape. */
 .nb:focus-visible {
   outline: none;
-  box-shadow: inset 0 0 0 2px var(--ochre);
+  box-shadow:
+    inset 0 0 0 2px var(--accent-ink),
+    inset 0 0 0 4px var(--night);
 }
 
 .nb__label {
@@ -397,7 +392,6 @@
   transform: translate(2px, -2px);
 }
 
-/* Disabled: dimmed, no light sweep. */
 .nb:disabled,
 .nb[aria-disabled="true"] {
   cursor: not-allowed;
@@ -416,6 +410,10 @@
 
 .nb--ghost:hover {
   background: var(--surface-3);
+}
+
+.nb--ghost:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--ochre);
 }
 
 .nb--ghost .nb__icon {
@@ -451,7 +449,6 @@
   text-underline-offset: 0.45em;
 }
 
-/* Section heads: heading and its companion link on one line. */
 .n-section-head {
   display: flex;
   flex-wrap: wrap;
@@ -465,8 +462,6 @@
   margin: 0;
 }
 
-/* Entrances. The hidden state only exists once the script has marked the
- * body, so content never stays invisible when scripting fails. */
 .js-motion [data-reveal] {
   opacity: 0;
   transform: translateY(16px);

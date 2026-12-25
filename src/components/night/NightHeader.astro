@@ -5,14 +5,15 @@ import NButton from "./NButton.astro";
 const links = await fetchLinks();
 
 const nav = [
-  { text: "Eventos", url: "/events" },
-  { text: "Foro", url: "/foro" },
-  { text: "Nosotros", url: "/about" },
-  { text: "Voluntariado", url: "/volunteers" },
-  { text: "Patrocinadores", url: "/sponsors" },
+  { text: "Eventos", url: "/events/" },
+  { text: "Foro", url: "/foro/" },
+  { text: "Nosotros", url: "/about/" },
+  { text: "Voluntariado", url: "/volunteers/" },
+  { text: "Patrocinadores", url: "/sponsors/" },
 ];
 
-const current = Astro.url.pathname.replace(/\/$/, "");
+const { pathname } = Astro.url;
+const current = pathname.endsWith("/") ? pathname : `${pathname}/`;
 ---
 
 <header class="night-header">

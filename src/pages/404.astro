@@ -1,0 +1,63 @@
+---
+import { getCollection } from "astro:content";
+import Layout from "@/layouts/Layout.astro";
+import NButton from "@/components/night/NButton.astro";
+import PageHeader from "@/components/night/PageHeader.astro";
+import { parseSpanishDate } from "@/utils/parseSpanishDate";
+
+const allEvents = await getCollection("events");
+const time = (date: string) => parseSpanishDate(date).getTime();
+
+const upcoming = allEvents
+  .filter((event) => event.data.status.type === "upcoming")
+  .sort((a, b) => time(a.data.date) - time(b.data.date));
+const past = allEvents
+  .filter((event) => event.data.status.type !== "upcoming")
+  .sort((a, b) => time(b.data.date) - time(a.data.date));
+
+const next = upcoming.find((event) => event.data.isHighlight) ?? upcoming[0];
+const event = next ?? past[0];
+
+const metadata = {
+  title: "Página no encontrada - Google Developer Group Ica",
+  description:
+    "La página que buscas no existe o cambió de dirección en gdgica.com",
+  image: "",
+  url: "https://gdgica.com/404.html",
+  noindex: true,
+};
+---
+
+<Layout {...metadata}>
+  <main>
+    <PageHeader
+      title="No encontramos esta página"
+      lead="Puede que el enlace esté mal escrito o que la página ya no exista."
+    >
+      {
+        event && (
+          <NButton href={`/events/${event.id}/`}>
+            {next ? "Ver el próximo evento" : "Ver el último evento"}
+          </NButton>
+        )
+      }
+      <NButton variant="ghost" href="/events/">Ver todos los eventos</NButton>
+    </PageHeader>
+
+    <div class="n-container not-found">
+      <a class="n-link not-found__home" href="/">Volver al inicio</a>
+    </div>
+  </main>
+</Layout>
+
+<style>
+  .not-found {
+    padding-block: clamp(2rem, 1.25rem + 3vw, 3.5rem) var(--section-gap);
+  }
+
+  .not-found__home {
+    display: inline-flex;
+    min-height: 2.75rem;
+    align-items: center;
+  }
+</style>

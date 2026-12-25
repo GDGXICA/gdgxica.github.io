@@ -17,17 +17,11 @@ export async function getStaticPaths() {
 }
 
 const { post } = Astro.props;
-// `headings` sale de los metadatos del render que hizo el loader: los h2 del
-// cuerpo ya traen su id, así que el índice solo enlaza a ellos.
 const { Content, headings } = await render(post);
 const sections = headings
   .filter((h) => h.depth === 2)
   .map(({ slug, text }) => ({ slug, text }));
 
-// Tres más, las más recientes que no sean esta. Se calcula aquí y no en el
-// loader porque depende de qué post se está pintando.
-// Una fecha ausente o ilegible daría NaN, y un comparador que devuelve NaN
-// deja el orden del vecindario entero en manos de la implementación de sort.
 const time = (iso: string) => {
   const ms = Date.parse(iso || "");
   return Number.isNaN(ms) ? 0 : ms;
@@ -38,7 +32,6 @@ const related = (await getCollection("posts"))
   .sort((a, b) => time(b.data.publishedAt) - time(a.data.publishedAt))
   .slice(0, 3);
 
-// La fecha en hora de Lima, que es donde se publica, con mayúscula inicial.
 const published = time(post.data.publishedAt)
   ? new Intl.DateTimeFormat("es-PE", {
       timeZone: "America/Lima",
@@ -125,7 +118,7 @@ const metadata = {
           }
 
           <div slot="strip" class="n-container post__strip">
-            <a class="post__back n-link" href="/foro">
+            <a class="post__back n-link" href="/foro/">
               <ArrowLeft size={16} stroke-width={2} aria-hidden="true" />
               Volver al foro
             </a>
@@ -144,9 +137,6 @@ const metadata = {
         </PageHeader>
       </div>
 
-      <!-- El cuerpo lo renderizó el loader en el build (y pasó su control de
-           seguridad allí): aquí se inserta tal cual con <Content />, sin
-           ningún parser de markdown en el navegador. -->
       <ProseWithContents headings={sections}>
         <Content />
       </ProseWithContents>
@@ -160,7 +150,7 @@ const metadata = {
               <h2 id="related-title" class="n-head">
                 Sigue leyendo
               </h2>
-              <a class="n-link" href="/foro">
+              <a class="n-link" href="/foro/">
                 Todas las publicaciones
               </a>
             </div>
@@ -179,8 +169,6 @@ const metadata = {
 </Layout>
 
 <style>
-  /* A post title runs long: the display face one step down from a page
-     title, so a four-line headline still reads as one. */
   .post__head :global(.n-page-title) {
     font-size: clamp(2.25rem, 1.35rem + 2.6vw, 3.75rem);
     line-height: 1.02;
@@ -217,8 +205,6 @@ const metadata = {
     color: var(--muted);
   }
 
-  /* The cover keeps its own shape; a tall one is held to the viewport and
-     shown whole on a plate. */
   .post__cover {
     margin: 0;
     padding: 0;
