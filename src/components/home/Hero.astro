@@ -63,41 +63,9 @@ const path = colibriPath();
 ---
 
 <section class="hero" data-hero aria-labelledby="hero-title">
-  <div class="hero__scene" aria-hidden="true" data-scene>
-    <canvas class="hero__canvas" data-scene-canvas></canvas>
-  </div>
-
-  <div class="n-container hero__inner">
-    <div class="hero__intro">
-      <div class="hero__mark">
-        <h1 id="hero-title" class="hero__title">
-          <span class="sr-only">GDG Ica</span>
-          <svg
-            class="hero__trace"
-            viewBox="-2 1.2 362.1 85.8"
-            aria-hidden="true"
-            data-title-trace
-          >
-            <defs>
-              <linearGradient id="hero-title-light" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#fff1cf"></stop>
-                <stop offset="0.45" stop-color="#e8c47e"></stop>
-                <stop offset="1" stop-color="#b8853a"></stop>
-              </linearGradient>
-            </defs>
-            <text x="0" y="84">GDG Ica</text>
-          </svg>
-        </h1>
-        <p class="hero__dim n-mono" aria-hidden="true">
-          <span>Google Developer Group · Ica, Perú</span>
-        </p>
-      </div>
-      <p class="n-lead hero__lead">
-        Una comunidad abierta y gratuita para aprender tecnología.
-      </p>
-    </div>
-
-    <div class="hero__stage" data-scene-anchor aria-hidden="true">
+  <div class="hero__stage" data-stage>
+    <div class="hero__scene" aria-hidden="true" data-scene>
+      <canvas class="hero__canvas" data-scene-canvas></canvas>
       <div class="hero__plateau">
         <svg viewBox={colibriViewBox(14)}>
           <defs>
@@ -131,118 +99,171 @@ const path = colibriPath();
       </div>
     </div>
 
-    {
-      event ? (
-        <article
-          class="readout n-panel n-marks"
-          aria-labelledby="readout-title"
-        >
-          <div class="readout__head">
-            <h2 id="readout-title" class="readout__title">
-              {event.name}
-            </h2>
-            {dates && (
-              <p class="readout__status n-mono" data-countdown={dates.startISO}>
-                Registro abierto
-              </p>
-            )}
-          </div>
-          <dl class="readout__facts n-mono">
-            {facts.map((fact) => (
-              <div>
-                <dt>{fact.label}</dt>
-                <dd>{fact.value}</dd>
-              </div>
-            ))}
-          </dl>
-          {seats && (
-            <div class="readout__seats">
-              <p class="n-mono">
-                <strong>{seats.taken}</strong> registrados de {seats.total}{" "}
-                cupos
-              </p>
-              <div
-                class="readout__bar"
-                role="img"
-                aria-label={`${seats.percent}% de los cupos tomados`}
-              >
-                <span style={`width: ${seats.percent}%`} />
-              </div>
-            </div>
-          )}
-          <div class="readout__actions">
-            {event.registerFormLink && (
-              <NButton href={event.registerFormLink}>Regístrate gratis</NButton>
-            )}
-            <NButton variant="ghost" href={`/events/${event.slug}/`}>
-              Agenda y speakers
-            </NButton>
-          </div>
-        </article>
-      ) : (
-        <article
-          class="readout n-panel n-marks"
-          aria-labelledby="readout-title"
-        >
-          <h2 id="readout-title" class="readout__title">
-            Nuevos eventos muy pronto
-          </h2>
-          <p class="readout__note">
-            Únete a la comunidad y te avisamos del próximo por correo.
+    <div class="n-container hero__inner">
+      <div class="hero__act hero__act--intro" data-act="intro">
+        <div class="hero__intro">
+          <h1 id="hero-title" class="hero__title">GDG Ica</h1>
+          <p class="hero__dim n-mono">
+            <span>Google Developer Group · Ica, Perú</span>
           </p>
-          <div class="readout__actions">
-            <NButton href={communityUrl}>Únete a la comunidad</NButton>
-            <NButton variant="ghost" href="/events/">
-              Ver eventos pasados
-            </NButton>
-          </div>
-        </article>
-      )
-    }
+          <p class="hero__lead">
+            Una comunidad abierta y gratuita para aprender tecnología.
+          </p>
+        </div>
 
-    <div class="hero__survey">
-      <div
-        class="hero__switch n-mono"
-        role="group"
-        aria-label="Lugar del relevamiento"
-        data-scene-switch
-        hidden
-      >
-        <button type="button" data-variant="colibri" aria-pressed="true">
-          Colibrí
-        </button>
-        <button type="button" data-variant="huacachina" aria-pressed="false">
-          Huacachina
-        </button>
+        {
+          event ? (
+            <article
+              class="readout n-panel n-marks"
+              aria-labelledby="readout-title"
+            >
+              <div class="readout__head">
+                <h2 id="readout-title" class="readout__title">
+                  {event.name}
+                </h2>
+                {dates && (
+                  <p
+                    class="readout__status n-mono"
+                    data-countdown={dates.startISO}
+                  >
+                    Registro abierto
+                  </p>
+                )}
+              </div>
+              <dl class="readout__facts n-mono">
+                {facts.map((fact) => (
+                  <div>
+                    <dt class="sr-only">{fact.label}</dt>
+                    <dd>{fact.value}</dd>
+                  </div>
+                ))}
+              </dl>
+              {seats && (
+                <div class="readout__seats">
+                  <p class="n-mono">
+                    <strong>{seats.taken}</strong> registrados de {seats.total}{" "}
+                    cupos
+                  </p>
+                  <div
+                    class="readout__bar"
+                    role="img"
+                    aria-label={`${seats.percent}% de los cupos tomados`}
+                  >
+                    <span style={`width: ${seats.percent}%`} />
+                  </div>
+                </div>
+              )}
+              <div class="readout__actions" data-flight-actions>
+                {event.registerFormLink && (
+                  <NButton href={event.registerFormLink}>
+                    Regístrate gratis
+                  </NButton>
+                )}
+                <NButton variant="ghost" href={`/events/${event.slug}/`}>
+                  Agenda y speakers
+                </NButton>
+              </div>
+            </article>
+          ) : (
+            <div class="hero__join">
+              <div class="hero__buttons" data-flight-actions>
+                <NButton href={communityUrl}>Únete a la comunidad</NButton>
+                <NButton variant="ghost" href="/events/">
+                  Ver eventos pasados
+                </NButton>
+              </div>
+              <p class="hero__note">
+                Únete a la comunidad y te avisamos del próximo por correo.
+              </p>
+            </div>
+          )
+        }
       </div>
-      <p class="hero__caption n-mono" data-scene-caption>
-        Colibrí, líneas de Nazca · 14°41′ S 75°08′ O
-      </p>
-    </div>
-  </div>
 
-  <dl class="hero__instruments">
-    <div class="n-container hero__instruments-row">
-      {
-        instruments.map((item) => (
-          <div>
-            <dt class="n-mono">{item.value}</dt>
-            <dd>{item.label}</dd>
-          </div>
-        ))
-      }
+      <div class="hero__act hero__act--oasis" data-act="oasis" hidden>
+        <p class="hero__say">
+          Charlas, talleres y study jams durante el año, y una vez al año el
+          DevFest. Todo es gratuito.
+        </p>
+        <div class="hero__buttons">
+          <NButton href={communityUrl}>Únete a la comunidad</NButton>
+          <NButton variant="ghost" href="/events/">Ver los eventos</NButton>
+        </div>
+      </div>
+
+      <div class="hero__survey">
+        <p class="hero__hint n-mono" data-flight-hint hidden>
+          Baja y vuela a Huacachina
+        </p>
+        <p class="hero__caption n-mono" data-scene-caption>
+          Colibrí, líneas de Nazca · 14°41′ S 75°08′ O
+        </p>
+      </div>
     </div>
-  </dl>
+
+    <dl class="hero__instruments">
+      <div class="n-container hero__instruments-row">
+        {
+          instruments.map((item) => (
+            <div>
+              <dt class="n-mono">{item.value}</dt>
+              <dd>{item.label}</dd>
+            </div>
+          ))
+        }
+      </div>
+    </dl>
+  </div>
 </section>
+
+<script is:inline>
+  (() => {
+    const hero = document.querySelector("[data-hero]");
+    const connection = navigator.connection;
+    if (
+      !hero ||
+      (connection && connection.saveData) ||
+      !("WebGL2RenderingContext" in window) ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      return;
+    }
+    hero.classList.add("is-flight");
+    const intro = hero.querySelector("[data-act='intro']");
+    if (!intro) return;
+    const gap = parseFloat(getComputedStyle(intro).rowGap) || 0;
+    let needed = -gap;
+    for (const part of intro.children) needed += part.offsetHeight + gap;
+    if (needed > intro.clientHeight + 1) hero.classList.remove("is-flight");
+  })();
+</script>
 
 <style>
   .hero {
+    --flight: 0;
+    --veil: clamp(0, calc(1 - var(--flight) / 0.3), 1);
+    --statement: clamp(1.5rem, 1.15rem + 1.4vw, 2.25rem);
+    position: relative;
+    isolation: isolate;
+  }
+
+  .hero.is-flight {
+    height: calc((100svh - 4rem) * 3.4);
+  }
+
+  .hero__stage {
     position: relative;
     display: grid;
     min-height: calc(100svh - 4rem);
     grid-template-rows: 1fr auto;
-    overflow: hidden;
-    isolation: isolate;
+    overflow: clip;
+  }
+
+  .hero.is-flight .hero__stage {
+    position: sticky;
+    top: 4rem;
+    height: calc(100svh - 4rem);
+    min-height: 0;
   }
 
   .hero__scene {
@@ -267,82 +288,105 @@ const path = colibriPath();
   .hero__scene::after {
     position: absolute;
     inset: 0;
-    background: linear-gradient(
-      90deg,
-      rgb(7 11 22 / 0.88) 0%,
-      rgb(7 11 22 / 0.7) 28%,
-      rgb(7 11 22 / 0) 50%
-    );
+    background:
+      linear-gradient(
+        90deg,
+        rgb(7 11 22 / 0.86) 0%,
+        rgb(7 11 22 / 0.6) 24%,
+        rgb(7 11 22 / 0) 46%
+      ),
+      linear-gradient(0deg, rgb(7 11 22 / 0.5) 0%, rgb(7 11 22 / 0) 22%);
     content: "";
     pointer-events: none;
   }
 
-  .hero__scene.is-live.is-swapping .hero__canvas {
+  .hero__plateau {
+    position: absolute;
+    top: 16%;
+    right: -4%;
+    bottom: 12%;
+    left: 30%;
+    perspective: 700px;
+    transition: opacity 400ms ease;
+  }
+
+  .hero__scene.is-live .hero__plateau {
     opacity: 0;
-    transition-duration: 300ms;
+  }
+
+  .hero__plateau svg {
+    width: 100%;
+    height: 100%;
+    transform: rotateX(60deg) scale(1.35);
+    transform-origin: 50% 60%;
+  }
+
+  .hero.is-flight .hero__plateau svg {
+    transform: rotateX(calc(60deg - 60deg * min(1, var(--flight) / 0.3)))
+      scale(1.35);
   }
 
   .hero__inner {
     position: relative;
     display: grid;
+    min-height: 0;
     grid-template-columns: minmax(0, 36rem) 1fr;
     grid-template-rows: 1fr auto;
     gap: 1.5rem clamp(2rem, 5vw, 5rem);
-    padding-block: clamp(1.25rem, 3.5vh, 3rem) clamp(1.25rem, 3vh, 2.25rem);
+    padding-block: clamp(1.5rem, 4.5vh, 3.5rem) clamp(1.25rem, 3vh, 2.25rem);
   }
 
-  .hero__intro {
-    position: relative;
-    grid-column: 1 / -1;
-    justify-self: start;
-    max-width: 42rem;
+  .hero__act {
+    display: flex;
+    min-height: 0;
+    flex-direction: column;
+    grid-column: 1;
+    grid-row: 1 / -1;
+    justify-content: space-between;
+    gap: clamp(1rem, 3svh, 2rem);
   }
 
-  .hero__mark {
-    position: relative;
-    width: max-content;
-    max-width: 100%;
+  .hero__act[hidden] {
+    display: none;
+  }
+
+  .hero__act--oasis {
+    justify-content: flex-end;
+    gap: 1.75rem;
+  }
+
+  .hero.is-flight .hero__act--intro {
+    opacity: clamp(0, calc(1 - (var(--flight) - 0.05) / 0.1), 1);
+    translate: 0 calc(var(--flight) * -6rem);
+  }
+
+  .hero.is-flight .hero__act--oasis {
+    opacity: clamp(0, calc((var(--flight) - 0.8) / 0.14), 1);
+    translate: 0 calc((1 - var(--flight)) * 4rem);
   }
 
   .hero__title {
     margin: 0;
-    line-height: 0;
-  }
-
-  .hero__trace {
-    display: block;
-    width: calc(var(--step-display) * 3.62);
-    max-width: 100%;
-    height: auto;
-    overflow: visible;
-    filter: drop-shadow(0 0 3px rgb(255 214 140 / 0.45))
-      drop-shadow(0 0 22px rgb(212 173 98 / 0.4));
-    animation: title-glow 900ms 1650ms ease backwards;
-  }
-
-  .hero__trace text {
-    fill: url(#hero-title-light) #e8c47e;
+    color: color-mix(in oklab, var(--ochre), #fff 30%);
     font-family: var(--font-display);
-    font-size: 100px;
+    font-size: min(var(--step-display), 17svh);
     font-weight: 700;
-    letter-spacing: -2px;
-    paint-order: stroke;
-    stroke: #ffe2a6;
-    stroke-dasharray: 520;
-    stroke-linejoin: round;
-    stroke-opacity: 0.6;
-    stroke-width: 1.6px;
-    animation: title-trace 1900ms 150ms cubic-bezier(0.45, 0, 0.2, 1) backwards;
+    letter-spacing: -0.045em;
+    line-height: 0.88;
+    text-shadow:
+      0 0 2px rgb(255 214 140 / 0.35),
+      0 0 28px rgb(212 173 98 / 0.4);
   }
 
   .hero__dim {
     display: flex;
+    width: min(100%, 26rem);
     align-items: center;
     gap: 0.75rem;
-    margin: 0.9rem 0 0;
+    margin: 1.1rem 0 0;
     color: var(--ochre);
     white-space: nowrap;
-    animation: hero-rise 900ms 700ms var(--ease-out) both;
+    animation: hero-rise 900ms 120ms var(--ease-out) both;
   }
 
   .hero__dim::before,
@@ -364,58 +408,53 @@ const path = colibriPath();
     border-width: 0 1.5px 0 0;
   }
 
-  @keyframes title-trace {
-    from {
-      stroke-dashoffset: 520;
-      stroke-opacity: 1;
-    }
-  }
-
-  @keyframes title-glow {
-    from {
-      filter: drop-shadow(0 0 0 rgb(255 214 140 / 0))
-        drop-shadow(0 0 0 rgb(212 173 98 / 0));
-    }
-  }
-
   .hero__lead {
-    max-width: 30ch;
-    margin: 1.25rem 0 0;
+    max-width: 24ch;
+    margin: 1.4rem 0 0;
     color: var(--ink);
-    animation: hero-rise 900ms 80ms var(--ease-out) both;
+    font-size: var(--statement);
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+    text-wrap: pretty;
+    animation: hero-rise 900ms 200ms var(--ease-out) both;
   }
 
-  .hero__stage {
-    position: absolute;
-    top: 18%;
-    right: 4%;
-    bottom: 6%;
-    left: 42%;
-    pointer-events: none;
+  .hero__join {
+    animation: hero-rise 900ms 300ms var(--ease-out) both;
   }
 
-  .hero__plateau {
-    position: absolute;
-    inset: 0;
-    perspective: 700px;
-    transition: opacity 400ms ease;
+  .hero__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
   }
 
-  .hero:has(.hero__scene.is-live) .hero__plateau {
-    opacity: 0;
+  .hero__buttons :global(.nb) {
+    white-space: nowrap;
   }
 
-  .hero__plateau svg {
-    width: 100%;
-    height: 100%;
-    transform: rotateX(58deg) scale(1.2);
-    transform-origin: 50% 60%;
+  .hero__note {
+    max-width: 36ch;
+    margin: 0.9rem 0 0;
+    color: var(--muted);
+    font-size: var(--step-small);
+  }
+
+  .hero__say {
+    max-width: 22ch;
+    margin: 0;
+    color: var(--ink);
+    font-size: var(--statement);
+    font-weight: 500;
+    letter-spacing: -0.025em;
+    line-height: 1.12;
+    text-shadow: 0 1px 20px rgb(7 11 22 / 0.9);
+    text-wrap: balance;
   }
 
   .readout {
-    grid-column: 1;
-    align-self: end;
-    padding: clamp(1.25rem, 1rem + 1vw, 1.75rem);
+    padding: clamp(1rem, 0.8rem + 0.8vw, 1.5rem);
     background: rgb(12 19 34 / 0.92);
     animation: hero-rise 900ms 160ms var(--ease-out) both;
   }
@@ -425,12 +464,12 @@ const path = colibriPath();
     flex-wrap: wrap;
     align-items: baseline;
     justify-content: space-between;
-    gap: 0.5rem 1rem;
+    gap: 0.35rem 1rem;
   }
 
   .readout__title {
     margin: 0;
-    font-size: clamp(1.6rem, 1.3rem + 1vw, 2.1rem);
+    font-size: clamp(1.35rem, 1.1rem + 0.9vw, 1.8rem);
     font-weight: 600;
     letter-spacing: -0.025em;
     line-height: 1.05;
@@ -454,29 +493,32 @@ const path = colibriPath();
   }
 
   .readout__facts {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.7rem 1.5rem;
-    margin: 1.2rem 0 0;
-    padding: 1rem 0;
-    border-block: 1px solid var(--line);
-  }
-
-  .readout__facts dt {
-    color: var(--muted);
-  }
-
-  .readout__facts dd {
-    margin: 0.15rem 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    margin: 0.6rem 0 0;
     color: var(--ink);
   }
 
+  .readout__facts div {
+    display: flex;
+  }
+
+  .readout__facts div + div::before {
+    margin-inline: 0.6em;
+    color: var(--muted);
+    content: "·";
+  }
+
+  .readout__facts dd {
+    margin: 0;
+  }
+
   .readout__seats {
-    margin-top: 1.1rem;
+    margin-top: 0.75rem;
   }
 
   .readout__seats p {
-    margin: 0 0 0.55rem;
+    margin: 0 0 0.4rem;
     color: var(--muted);
   }
 
@@ -499,16 +541,11 @@ const path = colibriPath();
     background: var(--ochre);
   }
 
-  .readout__note {
-    margin: 0.75rem 0 0;
-    color: var(--muted);
-  }
-
   .readout__actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.75rem;
-    margin-top: 1.4rem;
+    margin-top: 1.1rem;
   }
 
   .readout__actions :global(.nb) {
@@ -520,6 +557,7 @@ const path = colibriPath();
     display: flex;
     flex-wrap: wrap;
     grid-column: 2;
+    grid-row: 2;
     align-items: center;
     align-self: end;
     justify-content: flex-end;
@@ -527,47 +565,36 @@ const path = colibriPath();
     gap: 0.6rem;
   }
 
-  .hero__switch {
-    display: inline-flex;
-    padding: 3px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: rgb(7 11 22 / 0.82);
-  }
-
-  .hero__switch[hidden] {
-    display: none;
-  }
-
-  .hero__switch button {
-    min-height: 2.25rem;
-    padding: 0.3rem 0.75rem;
-    border: 0;
-    border-radius: 4px;
-    background: transparent;
-    color: var(--muted);
-    font: inherit;
-    cursor: pointer;
-    transition:
-      background-color 160ms ease,
-      color 160ms ease;
-  }
-
-  .hero__switch button:hover {
-    color: var(--ink);
-  }
-
-  .hero__switch button[aria-pressed="true"] {
-    background: var(--ochre);
-    color: var(--ochre-ink);
-  }
-
+  .hero__hint,
   .hero__caption {
     margin: 0;
     padding: 0.3rem 0.6rem;
     border-radius: var(--radius-sm);
     background: rgb(7 11 22 / 0.82);
     color: var(--muted);
+  }
+
+  .hero__hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--ochre);
+    opacity: clamp(0, calc(1 - var(--flight) / 0.05), 1);
+  }
+
+  .hero__hint[hidden] {
+    display: none;
+  }
+
+  .hero__hint::after {
+    width: 0.5rem;
+    height: 0.5rem;
+    border-right: 1.5px solid currentcolor;
+    border-bottom: 1.5px solid currentcolor;
+    content: "";
+    rotate: 45deg;
+    translate: 0 -0.15rem;
+    animation: hint-nudge 1.8s ease-in-out infinite;
   }
 
   .hero__instruments {
@@ -616,70 +643,83 @@ const path = colibriPath();
     }
   }
 
-  @media (max-width: 899px) {
-    .hero {
-      min-height: auto;
+  @keyframes hint-nudge {
+    50% {
+      translate: 0 0.1rem;
     }
+  }
 
+  @media (max-width: 899px) {
     .hero__inner {
       grid-template-columns: 1fr;
-      grid-template-rows: auto;
-      padding-top: 2.25rem;
+      padding-top: 2rem;
     }
 
     .hero__scene::after {
-      background: linear-gradient(
-        180deg,
-        rgb(7 11 22 / 0.9) 0%,
-        rgb(7 11 22 / 0.7) 22%,
-        rgb(7 11 22 / 0) 34%
-      );
+      background:
+        linear-gradient(
+          180deg,
+          rgb(7 11 22 / calc(0.88 * var(--veil))) 0%,
+          rgb(7 11 22 / calc(0.55 * var(--veil))) 20%,
+          rgb(7 11 22 / 0) 34%
+        ),
+        linear-gradient(0deg, rgb(7 11 22 / 0.8) 0%, rgb(7 11 22 / 0) 36%);
     }
 
-    .hero__stage {
-      position: relative;
-      inset: auto;
-      height: clamp(15rem, 52vw, 24rem);
-      margin-inline: calc(var(--margin) * -1);
+    .hero__act--intro:has(.readout) .hero__dim,
+    .hero__act--intro:has(.readout) .readout__bar {
+      display: none;
     }
 
-    .readout,
+    .hero__act--intro:has(.readout) .readout__seats p {
+      margin-bottom: 0;
+    }
+
+    .hero__plateau {
+      top: 32%;
+      right: -6%;
+      bottom: 34%;
+      left: -6%;
+    }
+
     .hero__survey {
-      grid-column: 1;
-    }
-
-    .hero__survey {
-      justify-content: flex-start;
-      justify-self: start;
-      order: 3;
-    }
-
-    .hero__instruments-row {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      display: none;
     }
 
     .hero__instruments-row > div {
       flex-direction: column;
-      gap: 0.1rem;
+      gap: 0.15rem;
+      padding: 0.7rem 0;
     }
 
-    .hero__instruments-row > div + div:nth-child(odd) {
-      padding-left: 0;
-      border-left: 0;
+    .hero__instruments-row > div + div {
+      padding-left: 0.7rem;
     }
 
-    .hero__instruments-row > div + div:nth-child(n + 3) {
-      border-top: 1px solid var(--line);
+    .hero__instruments dd {
+      font-size: var(--step-small);
+      line-height: 1.2;
+    }
+
+    .hero__note {
+      display: none;
+    }
+  }
+
+  @media (max-height: 720px) {
+    .hero__dim,
+    .readout__bar {
+      display: none;
+    }
+
+    .readout__seats p {
+      margin-bottom: 0;
     }
   }
 
   @media (max-width: 420px) {
-    .readout__facts {
-      grid-template-columns: 1fr 1fr;
-      gap: 0.75rem 1rem;
-    }
-
-    .readout__actions :global(.nb) {
+    .readout__actions :global(.nb),
+    .hero__buttons :global(.nb) {
       flex-basis: 100%;
       white-space: normal;
     }
@@ -688,16 +728,13 @@ const path = colibriPath();
   @media (prefers-reduced-motion: reduce) {
     .hero__lead,
     .hero__dim,
+    .hero__join,
     .readout {
       animation-name: hero-fade;
     }
 
-    .hero__trace,
-    .hero__trace text {
-      animation: none;
-    }
-
-    .readout__status::before {
+    .readout__status::before,
+    .hero__hint::after {
       animation: none;
     }
 
@@ -710,20 +747,15 @@ const path = colibriPath();
 </style>
 
 <script>
-  import type { SceneVariant, SceneController } from "@/scripts/desert-scene";
+  import type { TransitionBeforeSwapEvent } from "astro:transitions/client";
+  import type { SceneController } from "@/scripts/desert-scene";
 
   let scene: SceneController | null = null;
-  let cycleTimer: number | null = null;
+  let release: (() => void) | null = null;
 
-  const CYCLE_MS = 30_000;
-  const TITLE_WAIT_MS = 3000;
+  const ENTRANCE_WAIT_MS = 2200;
   const SOFTWARE_RENDERER = /swiftshader|llvmpipe|softpipe|software/i;
-  const OTHER: Record<SceneVariant, SceneVariant> = {
-    huacachina: "colibri",
-    colibri: "huacachina",
-  };
-
-  const CAPTIONS: Record<SceneVariant, string> = {
+  const CAPTIONS = {
     colibri: "Colibrí, líneas de Nazca · 14°41′ S 75°08′ O",
     huacachina: "Oasis de Huacachina, Ica · 14°05′ S 75°46′ O",
   };
@@ -755,82 +787,116 @@ const path = colibriPath();
     }
   }
 
-  function titleSettled(hero: HTMLElement): Promise<unknown> {
-    const title = hero.querySelector("[data-title-trace]");
-    const running = title?.getAnimations({ subtree: true }) ?? [];
+  function entranceSettled(hero: HTMLElement): Promise<unknown> {
+    const intro = hero.querySelector("[data-act='intro']");
+    const finite = (intro?.getAnimations({ subtree: true }) ?? []).filter(
+      (animation) =>
+        Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    );
     return Promise.race([
-      Promise.allSettled(running.map((animation) => animation.finished)),
-      wait(TITLE_WAIT_MS),
+      Promise.allSettled(finite.map((animation) => animation.finished)),
+      wait(ENTRANCE_WAIT_MS),
     ]);
   }
 
+  function wantsFlight(): boolean {
+    const connection = (
+      navigator as Navigator & { connection?: { saveData?: boolean } }
+    ).connection;
+    return (
+      !connection?.saveData &&
+      "WebGL2RenderingContext" in window &&
+      !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    );
+  }
+
   function startScene(hero: HTMLElement) {
+    const stage = hero.querySelector<HTMLElement>("[data-stage]");
     const holder = hero.querySelector<HTMLElement>("[data-scene]");
     const canvas = hero.querySelector<HTMLCanvasElement>("[data-scene-canvas]");
-    const anchor = hero.querySelector<HTMLElement>("[data-scene-anchor]");
-    const toggle = hero.querySelector<HTMLElement>("[data-scene-switch]");
     const caption = hero.querySelector<HTMLElement>("[data-scene-caption]");
-    if (!holder || !canvas) return;
-
-    let variant: SceneVariant = "colibri";
-    const buttons = [
-      ...(toggle?.querySelectorAll<HTMLButtonElement>("[data-variant]") ?? []),
+    const hint = hero.querySelector<HTMLElement>("[data-flight-hint]");
+    const intro = hero.querySelector<HTMLElement>("[data-act='intro']");
+    const oasis = hero.querySelector<HTMLElement>("[data-act='oasis']");
+    const controls = [
+      ...(intro?.querySelectorAll<HTMLElement>("[data-flight-actions]") ?? []),
     ];
-    const reflect = () => {
-      if (caption) caption.textContent = CAPTIONS[variant];
-      buttons.forEach((button) =>
-        button.setAttribute(
-          "aria-pressed",
-          String(button.dataset.variant === variant)
-        )
-      );
-    };
+    if (!stage || !holder || !canvas) return;
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let cycling = !still;
-    let swaps = 0;
+    let flying = false;
+    let live = false;
+    let place: keyof typeof CAPTIONS = "colibri";
+    let ticking = false;
 
-    const stop = () => {
-      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-      cycleTimer = null;
-      scene?.dispose();
-      scene = null;
+    const fits = () => {
+      if (!intro) return true;
+      const gap = parseFloat(getComputedStyle(intro).rowGap) || 0;
+      let needed = -gap;
+      for (const part of intro.children) {
+        needed += (part as HTMLElement).offsetHeight + gap;
+      }
+      return needed <= intro.clientHeight + 1;
     };
 
-    const onScreen = () => {
-      const box = hero.getBoundingClientRect();
-      return box.bottom > 0 && box.top < window.innerHeight;
+    const measure = () => {
+      const track = hero.getBoundingClientRect();
+      const box = stage.getBoundingClientRect();
+      const room = track.height - box.height;
+      if (room < 1) return 0;
+      return Math.min(1, Math.max(0, (box.top - track.top) / room));
     };
 
-    const show = (next: SceneVariant) => {
-      const active = scene;
-      if (!active || next === variant) return;
-      const previous = variant;
-      const turn = ++swaps;
-      variant = next;
-      reflect();
-      holder.classList.add("is-swapping");
-      wait(still ? 0 : 320)
-        .then(() => active.setVariant(next))
-        .catch(() => {
-          if (turn !== swaps || scene !== active) return;
-          variant = previous;
-          reflect();
-        })
-        .then(() => {
-          if (turn === swaps) holder.classList.remove("is-swapping");
-        });
+    const apply = () => {
+      ticking = false;
+      const progress = flying ? measure() : 0;
+      hero.style.setProperty("--flight", progress.toFixed(4));
+      scene?.setFlight(progress);
+      const next = live && progress > 0.45 ? "huacachina" : "colibri";
+      if (next !== place) {
+        place = next;
+        if (caption) caption.textContent = CAPTIONS[next];
+      }
+      controls.forEach((item) =>
+        item.toggleAttribute("inert", progress > 0.16)
+      );
+      oasis?.toggleAttribute("inert", progress < 0.8);
+    };
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(apply);
+    };
+    const onResize = () => {
+      if (flying && !fits()) land();
+      else onScroll();
     };
 
-    const schedule = () => {
-      if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-      cycleTimer = null;
-      if (!cycling) return;
-      cycleTimer = window.setTimeout(() => {
-        if (!document.hidden && onScreen()) show(OTHER[variant]);
-        schedule();
-      }, CYCLE_MS);
+    function land() {
+      flying = false;
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+      hero.classList.remove("is-flight");
+      oasis?.setAttribute("hidden", "");
+      hint?.setAttribute("hidden", "");
+      apply();
+    }
+    const fly = () => {
+      hero.classList.add("is-flight");
+      if (!fits()) {
+        land();
+        return;
+      }
+      flying = true;
+      oasis?.removeAttribute("hidden");
+      window.addEventListener("scroll", onScroll, { passive: true });
+      window.addEventListener("resize", onResize);
+      apply();
     };
+    release = land;
+
+    if (wantsFlight()) fly();
+    else land();
 
     const load = () =>
       import("@/scripts/desert-scene")
@@ -838,38 +904,32 @@ const path = colibriPath();
           if (!canvas.isConnected) return;
           scene = mountDesertScene(canvas, {
             still,
-            anchor,
-            variant,
             onReady: () => {
               holder.classList.add("is-live");
-              reflect();
-              toggle?.removeAttribute("hidden");
-              schedule();
-            },
-            onFrozen: () => {
-              cycling = false;
-              schedule();
+              live = true;
+              if (flying) hint?.removeAttribute("hidden");
+              apply();
             },
             onLost: () => {
-              stop();
-              holder.classList.remove("is-live", "is-swapping");
-              toggle?.setAttribute("hidden", "");
-              variant = "colibri";
-              reflect();
+              scene?.dispose();
+              scene = null;
+              live = false;
+              holder.classList.remove("is-live");
+              land();
             },
           });
         })
-        .catch(() => undefined);
+        .catch(() => {
+          live = false;
+          land();
+        });
 
-    buttons.forEach((button) => {
-      button.onclick = () => {
-        show(button.dataset.variant as SceneVariant);
-        schedule();
-      };
-    });
-
-    titleSettled(hero).then(() => {
-      if (!canvas.isConnected || !canUseWebGL()) return;
+    entranceSettled(hero).then(() => {
+      if (!canvas.isConnected) return;
+      if (!canUseWebGL()) {
+        land();
+        return;
+      }
       if ("requestIdleCallback" in window) {
         window.requestIdleCallback(load, { timeout: 1500 });
       } else {
@@ -891,35 +951,20 @@ const path = colibriPath();
     else if (days === 0) el.textContent = "Es hoy";
   }
 
-  function fitTitle(hero: HTMLElement) {
-    const svg = hero.querySelector<SVGSVGElement>("[data-title-trace]");
-    const text = svg?.querySelector("text");
-    if (!svg || !text) return;
-    document.fonts.ready.then(() => {
-      const box = text.getBBox();
-      if (!box.width) return;
-      const baseline = Number(text.getAttribute("y")) || 84;
-      const top = box.y + (baseline - box.y) * 0.16;
-      svg.setAttribute(
-        "viewBox",
-        `${box.x - 2} ${top} ${box.width + 4} ${baseline - top + 3}`
-      );
-      svg.style.width = `calc(var(--step-display) * ${(box.width + 4) / 100})`;
-    });
-  }
-
   document.addEventListener("astro:page-load", () => {
     const hero = document.querySelector<HTMLElement>("[data-hero]");
     if (!hero) return;
-    fitTitle(hero);
     countdown(hero);
     startScene(hero);
   });
 
-  document.addEventListener("astro:before-swap", () => {
-    if (cycleTimer !== null) window.clearTimeout(cycleTimer);
-    cycleTimer = null;
+  document.addEventListener("astro:before-swap", (event) => {
+    release?.();
+    release = null;
     scene?.dispose();
     scene = null;
+    const incoming = (event as TransitionBeforeSwapEvent).newDocument;
+    const next = incoming.querySelector("[data-hero]");
+    if (next && wantsFlight()) next.classList.add("is-flight");
   });
 </script>

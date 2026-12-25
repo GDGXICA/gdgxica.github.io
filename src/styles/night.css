@@ -1,6 +1,5 @@
-@import "@fontsource-variable/bricolage-grotesque/opsz.css";
-@import "@fontsource-variable/geist-mono";
-@import "@fontsource/chakra-petch/latin-700.css";
+@import "@fontsource-variable/google-sans-flex";
+@import "@fontsource-variable/google-sans-code";
 
 .theme-night {
   --night: #070b16;
@@ -31,10 +30,10 @@
   --step-body: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
   --step-lead: clamp(1.25rem, 1.1rem + 0.6vw, 1.5rem);
   --step-head: clamp(2rem, 1.35rem + 2.6vw, 3.5rem);
-  --step-display: clamp(4.25rem, 1.8rem + 7.5vw, 7rem);
-  --font-sans: "Bricolage Grotesque Variable", system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
-  --font-display: "Chakra Petch", var(--font-sans);
+  --step-display: clamp(4rem, 1.5rem + 7.8vw, 8rem);
+  --font-sans: "Google Sans Flex Variable", system-ui, sans-serif;
+  --font-mono: "Google Sans Code Variable", ui-monospace, monospace;
+  --font-display: var(--font-sans);
 
   --margin: clamp(1rem, 0.4rem + 2.4vw, 2rem);
   --section-gap: clamp(4.5rem, 2.5rem + 6vw, 8.5rem);
@@ -105,7 +104,7 @@
   font-family: var(--font-display);
   font-size: var(--step-display);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.04em;
   line-height: 0.9;
 }
 
@@ -122,7 +121,7 @@
   font-family: var(--font-display);
   font-size: clamp(2.75rem, 1.5rem + 4.5vw, 5.25rem);
   font-weight: 700;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.035em;
   line-height: 0.95;
   text-wrap: balance;
 }

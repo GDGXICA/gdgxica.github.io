@@ -1,6 +1,9 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 @import "@fontsource-variable/geist";
+@import "@fontsource-variable/bricolage-grotesque/opsz.css";
+@import "@fontsource-variable/geist-mono";
+@import "@fontsource/chakra-petch/latin-700.css";
 @import "./night.css";
 @plugin "@tailwindcss/typography";
 
