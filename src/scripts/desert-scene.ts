@@ -35,22 +35,35 @@ import {
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { COLIBRI_POINTS } from "@/lib/colibri";
 
+export type ScenePlace = "colibri" | "huacachina";
+
 export interface SceneController {
-  setFlight: (progress: number) => void;
+  orbit: (azimuth: number, pitch: number) => void;
+  reset: () => void;
   dispose: () => void;
 }
 
 interface Options {
-  still: boolean;
-  onReady: () => void;
-  onLost: () => void;
+  place: ScenePlace;
+  poster: HTMLImageElement;
+  onLive: (live: boolean) => void;
+  onFail: () => void;
 }
 
-const SLOW_FRAME_MS = 38;
-const REVEAL_MS = 3400;
+const FULL_RATE_MS = 18;
+const SLOW_FRAME_MS = 22;
+const HOPELESS_FRAME_MS = 110;
+const QUALITY = [1, 0.84, 0.7, 0.58];
+const CLIMBS = 3;
+const ORBIT_EASE_MS = 110;
+const ORBIT_STEPS = 90;
+const START_SECONDS = 9;
+const PIXEL_BUDGET = 2_200_000;
+const CROP = { x: 0.7, y: 0.6 };
 const GLOW_SPAN = 150;
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -210,7 +223,7 @@ function skyline(): Mesh {
   return ridge;
 }
 
-function buildSky(small: boolean): { group: Group; moon: Sprite } {
+function buildSky(): { group: Group; moon: Sprite } {
   const group = new Group();
   const dome = buildSkyGlow();
   dome.renderOrder = -10;
@@ -218,8 +231,8 @@ function buildSky(small: boolean): { group: Group; moon: Sprite } {
   group.add(
     dome,
     skyline(),
-    starField(small ? 700 : 1500, 1.6, 0.9, false),
-    starField(small ? 1100 : 3000, 1.05, 0.55, true),
+    starField(1500, 1.6, 0.9, false),
+    starField(3000, 1.05, 0.55, true),
     moon
   );
   return { group, moon };
@@ -229,7 +242,6 @@ async function glowingLine(
   points: Vector3[],
   base: Color,
   time: { value: number },
-  reveal: { value: number },
   radius: number,
   segments: number,
   gain: number,
@@ -240,7 +252,6 @@ async function glowingLine(
     new ShaderMaterial({
       uniforms: {
         uTime: time,
-        uReveal: reveal,
         uStrength: { value: strength * gain },
         uBase: { value: base },
         uPulse: { value: PULSE },
@@ -254,21 +265,17 @@ async function glowingLine(
       `,
       fragmentShader: /* glsl */ `
         uniform float uTime;
-        uniform float uReveal;
         uniform float uStrength;
         uniform vec3 uBase;
         uniform vec3 uPulse;
         varying float vAlong;
         void main() {
-          if (vAlong > uReveal) discard;
           vec3 color = uBase * 0.66;
           for (int i = 0; i < 3; i++) {
             float head = fract(uTime * 0.024 + float(i) / 3.0);
             float behind = fract(head - vAlong);
             color += uPulse * exp(-behind * 70.0) * 0.6;
           }
-          float drawing = 1.0 - step(0.999, uReveal);
-          color += uPulse * exp(-(uReveal - vAlong) * 150.0) * 2.6 * drawing;
           gl_FragColor = vec4(color * uStrength, 1.0);
           #include <colorspace_fragment>
         }
@@ -337,7 +344,7 @@ interface Terrain {
   at: (x: number, z: number) => number;
 }
 
-function buildTerrain(reveal: { value: number }, steps: number): Terrain {
+function buildTerrain(steps: number): Terrain {
   const size = 2600;
   const half = size / 2;
   const cell = size / steps;
@@ -411,7 +418,6 @@ function buildTerrain(reveal: { value: number }, steps: number): Terrain {
       #include <fog_pars_fragment>
       uniform vec3 uMoon;
       uniform float uSpan;
-      uniform float uReveal;
       uniform sampler2D uGlow;
       varying vec3 vNormal;
       varying vec2 vGround;
@@ -437,7 +443,7 @@ function buildTerrain(reveal: { value: number }, steps: number): Terrain {
 
         vec2 uv = vGround / uSpan + 0.5;
         vec3 spill = texture2D(uGlow, uv).rgb;
-        color += spill * vec3(0.5, 0.36, 0.17) * (0.25 + 0.75 * uReveal) * (0.8 + 0.4 * stones);
+        color += spill * vec3(0.5, 0.36, 0.17) * (0.8 + 0.4 * stones);
 
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -445,15 +451,12 @@ function buildTerrain(reveal: { value: number }, steps: number): Terrain {
       }
     `,
   });
-  material.uniforms.uReveal = reveal;
   material.uniforms.uGlow = { value: glowTexture() };
   return { mesh: new Mesh(geometry, material), at };
 }
 
 async function buildPampa(
   time: { value: number },
-  reveal: { value: number },
-  small: boolean,
   step: () => Promise<void>,
   ground: (x: number, z: number) => number
 ): Promise<Site> {
@@ -461,7 +464,7 @@ async function buildPampa(
   const half = 210;
 
   const spacing = 10;
-  const sample = small ? 5 : 3;
+  const sample = 3;
   const lines: number[] = [];
   const shades: number[] = [];
   const grid = new Color("#3b4c6b");
@@ -500,7 +503,6 @@ async function buildPampa(
       COLIBRI_POINTS.map(([x, y]) => new Vector3(x, 0.2, -y)),
       OCHRE,
       time,
-      reveal,
       0.3,
       3600,
       1,
@@ -639,7 +641,7 @@ const LAGOON: readonly [number, number][] = [
 
 interface Site {
   group: Group;
-  update?: (seconds: number) => void;
+  update?: (seconds: number, azimuth: number) => void;
 }
 
 function dotTexture(): CanvasTexture {
@@ -890,7 +892,7 @@ function buggyFrame(): BufferGeometry {
   return lines.build("#e9dcc0", 0.9).geometry;
 }
 
-function buildBuggies(count: number, small: boolean): Site {
+function buildBuggies(count: number): Site {
   const rand = seeded(41);
   const TRAIL = 54;
   const SCALE = 0.8;
@@ -932,7 +934,7 @@ function buildBuggies(count: number, small: boolean): Site {
   const headMaterial = new PointsMaterial({
     color: "#fff0cc",
     map: dot,
-    size: small ? 5 : 6,
+    size: 6,
     sizeAttenuation: false,
     transparent: true,
     blending: AdditiveBlending,
@@ -946,7 +948,7 @@ function buildBuggies(count: number, small: boolean): Site {
   const tailMaterial = new PointsMaterial({
     color: "#ff4a3a",
     map: dot,
-    size: small ? 3 : 4,
+    size: 4,
     sizeAttenuation: false,
     transparent: true,
     blending: AdditiveBlending,
@@ -971,7 +973,7 @@ function buildBuggies(count: number, small: boolean): Site {
     fragmentShader: /* glsl */ `
       varying float vAlong;
       void main() {
-        float a = pow(1.0 - vAlong, 1.6) * 0.16;
+        float a = pow(clamp(1.0 - vAlong, 0.0, 1.0), 1.6) * 0.16;
         gl_FragColor = vec4(vec3(1.0, 0.86, 0.58) * a, 1.0);
         #include <colorspace_fragment>
       }
@@ -1160,7 +1162,11 @@ function buildSand(size: number, steps: number, time: { value: number }): Mesh {
 
 function waterMaterial(time: { value: number }): ShaderMaterial {
   return new ShaderMaterial({
-    uniforms: { uTime: time, uLake: { value: LAKE_RADII() } },
+    uniforms: {
+      uTime: time,
+      uLake: { value: LAKE_RADII() },
+      uMoon: { value: MOON },
+    },
     side: DoubleSide,
     vertexShader: /* glsl */ `
       varying vec2 vPos;
@@ -1175,6 +1181,7 @@ function waterMaterial(time: { value: number }): ShaderMaterial {
     fragmentShader: /* glsl */ `
       uniform float uTime;
       uniform vec2 uLake;
+      uniform vec3 uMoon;
       varying vec2 vPos;
       varying vec3 vWorld;
       ${GLSL_NOISE}
@@ -1183,7 +1190,7 @@ function waterMaterial(time: { value: number }): ShaderMaterial {
         vec3 color = mix(vec3(0.003, 0.011, 0.02), vec3(0.006, 0.028, 0.036), n);
 
         vec3 toEye = normalize(cameraPosition - vWorld);
-        float fresnel = pow(1.0 - max(toEye.y, 0.0), 3.0);
+        float fresnel = pow(1.0 - clamp(toEye.y, 0.0, 1.0), 3.0);
         color = mix(color, vec3(0.016, 0.026, 0.048), fresnel * 0.5);
 
         float warp = noise(vPos * 0.22 + uTime * 0.08) * 6.0;
@@ -1198,7 +1205,8 @@ function waterMaterial(time: { value: number }): ShaderMaterial {
         vec2 g = vPos - vec2(uLake.x * 0.3, uLake.y * 0.25);
         float streak = exp(-(g.x * g.x * 0.06 + g.y * g.y * 0.005));
         float shimmer = 0.5 + 0.5 * sin(vPos.y * 2.6 - uTime * 2.4 + n * 6.0);
-        color += vec3(0.85, 0.8, 0.66) * streak * shimmer * 0.55;
+        float facing = smoothstep(0.1, 0.7, dot(normalize(-toEye.xz), normalize(uMoon.xz)));
+        color += vec3(0.85, 0.8, 0.66) * streak * shimmer * facing * 0.55;
 
         gl_FragColor = vec4(color, 1.0);
         #include <colorspace_fragment>
@@ -1234,15 +1242,15 @@ function buildSkyGlow(): Mesh {
   );
 }
 
-function buildVillage(small: boolean): Group {
+function buildVillage(): Site {
   const rand = seeded(77);
+  const spare = seeded(59);
   const lamps: number[] = [];
   const beacons: number[] = [];
-  const streaks: number[] = [];
-  const fades: number[] = [];
+  const streaks: { x: number; z: number; length: number; glow: number }[] = [];
   const towardX = Math.sin(ARRIVAL_AZIMUTH);
   const towardZ = Math.cos(ARRIVAL_AZIMUTH);
-  const count = small ? 54 : 96;
+  const count = 96;
   for (let i = 0; i < count; i++) {
     const angle = rand() * Math.PI * 2;
     const k = 1.1 + rand() * rand() * 0.8;
@@ -1250,20 +1258,14 @@ function buildVillage(small: boolean): Group {
     const z = Math.sin(angle) * 17.5 * LAGOON_SCALE * k;
     const y = Math.max(0, oasisHeight(x, z)) + 0.7 + rand() * 1.6;
     (rand() < 0.16 ? beacons : lamps).push(x, y, z);
-    if (k < 1.36 && x * towardX + z * towardZ < 4) {
-      const sx = (x / k) * 0.97;
-      const sz = (z / k) * 0.97;
-      const length = 7 + rand() * 11;
-      const c = 0.5 + rand() * 0.35;
-      streaks.push(
-        sx,
-        0.08,
-        sz,
-        sx + towardX * length,
-        0.08,
-        sz + towardZ * length
-      );
-      fades.push(c, c * 0.72, c * 0.4, 0, 0, 0);
+    if (k < 1.36) {
+      const draw = x * towardX + z * towardZ < 4 ? rand : spare;
+      streaks.push({
+        x: (x / k) * 0.97,
+        z: (z / k) * 0.97,
+        length: 7 + draw() * 11,
+        glow: 0.5 + draw() * 0.35,
+      });
     }
   }
   const lights = (positions: number[], size: number, power: number) => {
@@ -1272,10 +1274,9 @@ function buildVillage(small: boolean): Group {
     return new Points(
       geometry,
       new PointsMaterial({
-        color: new Color(1.0, 0.72, 0.4).multiplyScalar(small ? 1 : power),
+        color: new Color(1.0, 0.72, 0.4).multiplyScalar(power),
         map: dotTexture(),
-        size: small ? size * 2.4 : size,
-        sizeAttenuation: !small,
+        size: size,
         transparent: true,
         blending: AdditiveBlending,
         depthWrite: false,
@@ -1286,9 +1287,12 @@ function buildVillage(small: boolean): Group {
   const streakGeometry = new BufferGeometry();
   streakGeometry.setAttribute(
     "position",
-    new Float32BufferAttribute(streaks, 3)
+    new Float32BufferAttribute(new Float32Array(streaks.length * 6), 3)
   );
-  streakGeometry.setAttribute("color", new Float32BufferAttribute(fades, 3));
+  streakGeometry.setAttribute(
+    "color",
+    new Float32BufferAttribute(new Float32Array(streaks.length * 6), 3)
+  );
   const group = new Group();
   group.add(
     lights(lamps, 2.1, 1.7),
@@ -1304,17 +1308,71 @@ function buildVillage(small: boolean): Group {
       })
     )
   );
-  return group;
+  let faced = Number.NaN;
+  const update = (_: number, azimuth: number) => {
+    if (azimuth === faced) return;
+    faced = azimuth;
+    const dx = Math.sin(azimuth);
+    const dz = Math.cos(azimuth);
+    const position = streakGeometry.getAttribute("position");
+    const color = streakGeometry.getAttribute("color");
+    streaks.forEach(({ x, z, length, glow }, i) => {
+      const c = glow * (1 - smooth(4, 9, x * dx + z * dz));
+      position.setXYZ(i * 2, x, 0.08, z);
+      position.setXYZ(i * 2 + 1, x + dx * length, 0.08, z + dz * length);
+      color.setXYZ(i * 2, c, c * 0.72, c * 0.4);
+    });
+    position.needsUpdate = true;
+    color.needsUpdate = true;
+  };
+  update(0, ARRIVAL_AZIMUTH);
+  return { group, update };
+}
+
+function duneClearance(): (azimuth: number) => number {
+  const turn = Math.PI * 2;
+  const needed = Array.from({ length: ORBIT_STEPS }, (_, i) => {
+    const azimuth = (i / ORBIT_STEPS) * turn;
+    for (let pitch = LANDING.pitch; pitch < 0.9; pitch += 0.01) {
+      const ground = LANDING.distance * Math.cos(pitch);
+      const slope = (LANDING.distance * Math.sin(pitch)) / (ground - 30);
+      let clear = true;
+      for (let r = 62; r < ground + 6 && clear; r += 3) {
+        const crest = sandHeight(r * Math.sin(azimuth), r * Math.cos(azimuth));
+        clear = crest + 4 < slope * (r - 30);
+      }
+      if (clear) return pitch;
+    }
+    return 0.9;
+  });
+  return (azimuth) => {
+    const at = ((((azimuth / turn) % 1) + 1) % 1) * ORBIT_STEPS;
+    const i = Math.floor(at);
+    const peak = (k: number) =>
+      Math.max(
+        ...[-1, 0, 1].map((n) => needed[(k + n + ORBIT_STEPS) % ORBIT_STEPS])
+      );
+    const away = Math.abs(
+      Math.atan2(
+        Math.sin(azimuth - ARRIVAL_AZIMUTH),
+        Math.cos(azimuth - ARRIVAL_AZIMUTH)
+      )
+    );
+    return mix(
+      LANDING.pitch,
+      mix(peak(i), peak(i + 1), smooth(0, 1, at - i)),
+      smooth(0.04, 0.4, away)
+    );
+  };
 }
 
 async function buildOasis(
   time: { value: number },
-  small: boolean,
   step: () => Promise<void>
 ): Promise<Site> {
   const group = new Group();
   const size = 600;
-  const steps = small ? 200 : 320;
+  const steps = 320;
 
   const minor: number[] = [];
   const index: number[] = [];
@@ -1322,7 +1380,7 @@ async function buildOasis(
     (level % 15 === 0 ? index : minor).push(level);
   }
 
-  group.add(buildSand(size, small ? 180 : 300, time));
+  group.add(buildSand(size, 300, time));
   await step();
 
   const grid = heightGrid(sandHeight, size, steps);
@@ -1362,9 +1420,10 @@ async function buildOasis(
   water.position.y = 0.04;
   group.add(water);
 
-  group.add(buildVillage(small));
+  const village = buildVillage();
+  group.add(village.group);
 
-  group.add(buildPalms(small ? 34 : 54));
+  group.add(buildPalms(54));
   await step();
 
   group.add(
@@ -1374,7 +1433,6 @@ async function buildOasis(
       ),
       SHORE,
       time,
-      { value: 1 },
       0.2,
       900,
       0.55,
@@ -1383,354 +1441,318 @@ async function buildOasis(
   );
   await step();
 
-  const buggies = buildBuggies(small ? 5 : 7, small);
+  const buggies = buildBuggies(7);
   group.add(buggies.group);
-  return { group, update: buggies.update };
+  return {
+    group,
+    update(seconds, azimuth) {
+      buggies.update?.(seconds, azimuth);
+      village.update?.(seconds, azimuth);
+    },
+  };
 }
 
 export function mountDesertScene(
   canvas: HTMLCanvasElement,
-  { still, onReady, onLost }: Options
+  { place, poster, onLive, onFail }: Options
 ): SceneController {
   const host = canvas.parentElement ?? canvas;
-  const small = window.matchMedia("(max-width: 767px)").matches;
-  const pixelBudget = small ? 1_200_000 : 2_000_000;
-  const ratioCap = small ? 1.25 : 1.75;
-
   const renderer = new WebGLRenderer({
     canvas,
-    antialias: small,
-    powerPreference: "low-power",
+    antialias: false,
+    powerPreference: "high-performance",
     failIfMajorPerformanceCaveat: true,
   });
   renderer.setClearColor(NIGHT, 1);
 
   const scene = new Scene();
   scene.background = NIGHT;
-  scene.fog = new FogExp2(HAZE, small ? 0.0036 : 0.0027);
-  const { group: sky, moon } = buildSky(small);
+  scene.fog = new FogExp2(HAZE, 0.0027);
+  const { group: sky, moon } = buildSky();
   scene.add(sky);
 
-  const time = { value: 0 };
-  const reveal = { value: still ? 1 : 0 };
+  const time = { value: START_SECONDS };
   const camera = new PerspectiveCamera(38, 1, 0.5, 1700);
   const half = Math.tan(((camera.fov / 2) * Math.PI) / 180);
 
-  let composer: EffectComposer | null = null;
-  if (!small) {
-    composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, camera));
-    composer.addPass(
-      new UnrealBloomPass(new Vector2(256, 256), 0.62, 0.42, 0.6)
-    );
-    composer.addPass(new OutputPass());
-  }
-  const dropComposer = () => {
-    composer?.passes.forEach((pass) => pass.dispose());
-    composer?.dispose();
-    composer = null;
-  };
+  const composer = new EffectComposer(renderer);
+  composer.addPass(new RenderPass(scene, camera));
+  composer.addPass(new UnrealBloomPass(new Vector2(256, 256), 0.62, 0.42, 0.6));
+  composer.addPass(new OutputPass());
+  composer.addPass(new FXAAPass());
 
-  let pampa: Site | null = null;
-  let oasis: Site | null = null;
+  let site: Site | null = null;
   let disposed = false;
+  let failed = false;
   let lost = false;
-  let started = false;
-  let frozen = still;
-  let pending = 0;
 
-  const guard = () => {
-    if (disposed || lost) throw new Error("scene released");
+  const fail = () => {
+    if (failed || disposed) return;
+    failed = true;
+    onFail();
   };
   const step = async () => {
     await pause();
-    guard();
+    if (disposed || failed) throw new Error("scene released");
   };
 
-  const add = async (make: () => Promise<Site>, at: Vector3) => {
-    pending += 1;
-    try {
-      const site = await make();
-      guard();
-      site.group.position.copy(at);
-      site.group.visible = false;
-      scene.add(site.group);
-      renderer.setRenderTarget(composer ? composer.readBuffer : null);
-      const compiled = renderer.compileAsync(scene, camera);
-      renderer.setRenderTarget(null);
-      await compiled;
-      guard();
-      return site;
-    } finally {
-      pending -= 1;
+  const aim = (aspect: number) => {
+    const wide = smooth(0.8, 1.4, aspect);
+    const reach = 2 * half * aspect;
+    if (place === "colibri") {
+      const share = Math.min(0.9, Math.max(0.64, 1.02 - aspect * 0.24));
+      return {
+        focus: COLIBRI_AT,
+        azimuth: 0.18,
+        pitch: (20 * Math.PI) / 180,
+        distance: 100,
+        look: 0,
+        zoom: share * reach,
+        x: mix(0.5, 0.63, wide),
+        y: mix(0.42, 0.58, wide),
+      };
     }
+    const zoom = (mix(0.7, 0.37, wide) * reach * LANDING.distance) / 84;
+    const moonRoom = Math.min(0.7, (zoom * MOON_RISE) / (2 * half) + 0.05);
+    return {
+      focus: OASIS_AT,
+      azimuth: ARRIVAL_AZIMUTH,
+      pitch: LANDING.pitch,
+      distance: LANDING.distance,
+      look: LANDING.look,
+      zoom,
+      x: mix(0.5, 0.72, wide),
+      y: Math.max(mix(0.3, 0.52, wide), moonRoom),
+    };
   };
 
-  const view = { width: 1, height: 1, aspect: 1 };
-  let scale = 1;
+  const home = aim(1);
+  const lowest =
+    place === "huacachina" ? duneClearance() : () => (14 * Math.PI) / 180;
+  const highest = ((place === "huacachina" ? 68 : 80) * Math.PI) / 180;
+  const goal = { azimuth: home.azimuth, pitch: home.pitch };
+  const view = { ...goal };
+
+  const point = () => {
+    const pitch = Math.max(view.pitch, lowest(view.azimuth));
+    const ground = home.distance * Math.cos(pitch);
+    camera.position.set(
+      home.focus.x + ground * Math.sin(view.azimuth),
+      home.distance * Math.sin(pitch),
+      home.focus.z + ground * Math.cos(view.azimuth)
+    );
+    camera.lookAt(home.focus.x, home.look, home.focus.z);
+    sky.position.copy(camera.position);
+  };
+  const ease = (delta: number) => {
+    const share = 1 - Math.exp(-delta / ORBIT_EASE_MS);
+    let moved = false;
+    for (const axis of ["azimuth", "pitch"] as const) {
+      const gap = goal[axis] - view[axis];
+      if (!gap) continue;
+      view[axis] = Math.abs(gap) < 1e-4 ? goal[axis] : view[axis] + gap * share;
+      moved = true;
+    }
+    if (moved) point();
+  };
+
+  let level = 0;
   const resize = () => {
     const width = host.clientWidth;
     const height = host.clientHeight;
-    if (!width || !height) return;
-    const budgeted = Math.min(
-      ratioCap,
-      Math.sqrt(pixelBudget / (width * height))
-    );
+    if (!width || !height || !poster.naturalWidth) return;
     const ratio =
-      Math.min(window.devicePixelRatio, Math.max(0.5, budgeted)) * scale;
+      QUALITY[level] *
+      Math.min(
+        window.devicePixelRatio,
+        Math.sqrt(PIXEL_BUDGET / (width * height))
+      );
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
-    if (composer) {
-      composer.setPixelRatio(ratio);
-      composer.setSize(width, height);
-    }
-    view.width = width;
-    view.height = height;
-    view.aspect = width / height;
-    camera.aspect = view.aspect;
-  };
-  resize();
+    composer.setPixelRatio(ratio);
+    composer.setSize(width, height);
 
-  const pointer = { x: 0, y: 0 };
-  const eased = { x: 0, y: 0 };
-  const focus = new Vector3();
-  let asked = 0;
-  let flight = 0;
-  let origin = performance.now();
-  let previous = origin;
-
-  const aim = (now: number) => {
-    const intro = still ? 1 : Math.min(1, (now - origin) / 2600);
-    const settle = 1 - Math.pow(1 - intro, 3);
-    const lift = smooth(0, 0.3, flight);
-    const cruise = smooth(0.32, 0.86, flight);
-    const approach = smooth(0.36, 0.7, flight);
-    const wide = smooth(0.8, 1.4, view.aspect);
-
-    focus.lerpVectors(COLIBRI_AT, OASIS_AT, cruise);
-    const elevationDeg =
-      mix(mix(20, 58, lift), (LANDING.pitch * 180) / Math.PI, approach) +
-      16 * (1 - settle);
-    const elevation = (Math.min(elevationDeg, 86) * Math.PI) / 180;
-    const drift = still ? 0 : Math.sin((now - origin) * 0.00005) * 0.1;
-    const azimuth = mix(0.18, ARRIVAL_AZIMUTH, cruise) + drift + eased.x * 0.08;
-    const distance =
-      mix(mix(100, 196, lift), LANDING.distance, approach) + 24 * (1 - settle);
-    camera.position.set(
-      focus.x + distance * Math.cos(elevation) * Math.sin(azimuth),
-      distance * Math.sin(elevation) + eased.y * 2,
-      focus.z + distance * Math.cos(elevation) * Math.cos(azimuth)
-    );
-    camera.lookAt(focus.x, mix(0, LANDING.look, approach), focus.z);
-
-    const reach = 2 * half * view.aspect;
-    const birdShare = Math.min(0.9, Math.max(0.64, 1.02 - view.aspect * 0.24));
-    const lagoonShare = mix(0.7, 0.37, wide);
-    const landingZoom = (lagoonShare * reach * LANDING.distance) / 84;
-    camera.zoom = mix(birdShare * reach, landingZoom, approach);
-    const moonRoom = Math.min(
-      0.7,
-      (landingZoom * MOON_RISE) / (2 * half) + 0.05
-    );
-    const landingY = Math.max(mix(0.3, 0.52, wide), moonRoom);
-    const placeX = mix(mix(0.5, 0.63, wide), mix(0.5, 0.72, wide), cruise);
-    const placeY = mix(mix(0.42, 0.58, wide), landingY, approach);
+    const aspect = poster.naturalWidth / poster.naturalHeight;
+    const fullWidth = Math.max(width, height * aspect);
+    const fullHeight = fullWidth / aspect;
+    const shot = aim(aspect);
+    camera.zoom = shot.zoom;
     camera.setViewOffset(
-      view.width,
-      view.height,
-      (0.5 - placeX) * view.width,
-      (0.5 - placeY) * view.height,
-      view.width,
-      view.height
+      fullWidth,
+      fullHeight,
+      (0.5 - shot.x) * fullWidth + (fullWidth - width) * CROP.x,
+      (0.5 - shot.y) * fullHeight + (fullHeight - height) * CROP.y,
+      width,
+      height
     );
-
-    sky.position.copy(camera.position);
-    moon.material.opacity = smooth(0.3, 0.72, flight);
-    if (pampa) pampa.group.visible = cruise < 0.9;
-    if (oasis) oasis.group.visible = flight > 0.3;
-  };
-
-  const onPointer = (event: PointerEvent) => {
-    pointer.x = (event.clientX / window.innerWidth) * 2 - 1;
-    pointer.y = (event.clientY / window.innerHeight) * 2 - 1;
+    moon.visible = place === "huacachina";
+    point();
   };
 
   let frame = 0;
   let visible = true;
-  let readySent = false;
-
-  const render = (now: number) => {
-    const elapsed = Math.min(0.1, Math.max(0, (now - previous) / 1000));
-    previous = now;
-    eased.x += (pointer.x - eased.x) * 0.04;
-    eased.y += (pointer.y - eased.y) * 0.04;
-    const goal = Math.min(asked, oasis ? 1 : 0.3);
-    if (still) flight = 0;
-    else if (frozen) flight = goal;
-    else flight += (goal - flight) * (1 - Math.exp(-elapsed * 5.5));
-    time.value = still ? 9 : (now - origin) / 1000;
-    if (!still) {
-      const drawn = Math.min(1, (now - origin) / REVEAL_MS);
-      reveal.value = 1 - Math.pow(1 - drawn, 1.7);
-    }
-    aim(now);
-    if (oasis?.group.visible) oasis.update?.(time.value);
-    if (composer) composer.render();
-    else renderer.render(scene, camera);
-    if (!readySent) {
-      readySent = true;
-      onReady();
-    }
-  };
-
-  const savings: (() => void)[] = [];
-  if (composer) savings.push(dropComposer);
-  savings.push(() => {
-    scale = 0.7;
-    resize();
-  });
-  savings.push(() => {
-    frozen = true;
-  });
-  const pace = { last: 0, frames: 0, total: 0, skip: 8, strikes: 0, tier: 0 };
-  const restartPace = (skip: number) => {
-    pace.last = 0;
+  let shown = false;
+  let previous = 0;
+  const pace = { skip: 10, frames: 0, total: 0 };
+  const tune = { before: 0, calm: 0, climbs: CLIMBS, hold: 0 };
+  const restartPace = () => {
+    previous = 0;
+    pace.skip = 10;
     pace.frames = 0;
     pace.total = 0;
-    pace.skip = skip;
   };
-  const judge = (now: number) => {
-    if (pending) {
-      restartPace(8);
-      return;
+  const setLevel = (next: number) => {
+    level = next;
+    resize();
+    restartPace();
+  };
+  const show = () => {
+    if (shown) return;
+    shown = true;
+    onLive(true);
+  };
+
+  const adapt = (average: number) => {
+    if (tune.before) {
+      const helped = average < tune.before * 0.9;
+      tune.before = 0;
+      if (!helped) {
+        tune.hold = 12;
+        setLevel(level - 1);
+        return true;
+      }
     }
-    const delta = pace.last ? now - pace.last : 0;
-    pace.last = now;
-    if (!delta) return;
+    if (tune.hold > 0) {
+      tune.hold -= 1;
+      return true;
+    }
+    if (average > SLOW_FRAME_MS) {
+      tune.calm = 0;
+      if (level === QUALITY.length - 1) return true;
+      tune.before = average;
+      setLevel(level + 1);
+      return false;
+    }
+    tune.calm = average < FULL_RATE_MS ? tune.calm + 1 : 0;
+    if (level > 0 && tune.calm >= 6 && tune.climbs > 0) {
+      tune.calm = 0;
+      tune.climbs -= 1;
+      setLevel(level - 1);
+    }
+    return true;
+  };
+
+  const judge = (delta: number) => {
     if (pace.skip > 0) {
       pace.skip -= 1;
       return;
     }
     pace.frames += 1;
     pace.total += delta;
-    const enough =
-      pace.frames >= 45 || (pace.total >= 1500 && pace.frames >= 3);
-    if (!enough) return;
-    const slow = pace.total / pace.frames > SLOW_FRAME_MS;
-    restartPace(8);
-    pace.strikes = slow ? pace.strikes + 1 : 0;
-    if (pace.strikes < 2) return;
-    pace.strikes = 0;
-    savings.shift()?.();
-    pace.tier += 1;
-    host.dataset.sceneTier = String(pace.tier);
+    if (pace.frames < (shown ? 40 : 16) && pace.total < 1200) return;
+    const average = pace.total / pace.frames;
+    pace.frames = 0;
+    pace.total = 0;
+    const settled = adapt(average);
+    if (shown || !settled) return;
+    if (average > HOPELESS_FRAME_MS) fail();
+    else show();
   };
 
+  const draw = () => {
+    site?.update?.(time.value, view.azimuth);
+    composer.render();
+  };
   const loop = (now: number) => {
-    judge(now);
-    render(now);
-    if (!frozen && visible && !document.hidden) {
-      frame = requestAnimationFrame(loop);
-    } else {
-      frame = 0;
-    }
-  };
-  const once = (now: number) => {
     frame = 0;
-    render(now);
-  };
-
-  const wake = () => {
-    if (!started || frozen || frame || !visible || document.hidden) return;
-    restartPace(4);
-    previous = performance.now();
+    if (disposed || failed || lost || !visible || document.hidden) return;
+    const delta = previous ? now - previous : 0;
+    previous = now;
+    if (delta) judge(delta);
+    if (failed) return;
+    if (shown) time.value += Math.min(delta, 50) / 1000;
+    ease(Math.min(delta, 50));
+    draw();
     frame = requestAnimationFrame(loop);
   };
-  const onVisibility = () => {
-    restartPace(4);
-    wake();
+  const wake = () => {
+    restartPace();
+    if (!site || frame || disposed || failed || lost) return;
+    frame = requestAnimationFrame(loop);
   };
 
-  const io = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
+  const io = new IntersectionObserver((entries) => {
+    visible = entries[entries.length - 1].isIntersecting;
     wake();
   });
   io.observe(host);
-
-  const ro = new ResizeObserver(() => {
+  const onSize = () => {
     resize();
-    if (started && !frame) render(performance.now());
-  });
-  ro.observe(host);
-
-  const onContextLost = () => {
+    restartPace();
+    if (shown && !lost) draw();
+  };
+  const onLost = () => {
     lost = true;
-    cancelAnimationFrame(frame);
-    frame = 0;
-    onLost();
+    shown = false;
+    onLive(false);
   };
-  canvas.addEventListener("webglcontextlost", onContextLost);
-
-  let oasisAsked = false;
-  let oasisTimer = 0;
-  const raiseOasis = () => {
-    if (oasisAsked || still || disposed || lost) return;
-    oasisAsked = true;
-    add(() => buildOasis(time, small, step), OASIS_AT)
-      .then((site) => {
-        oasis = site;
-        restartPace(8);
-        if (started && !frame) render(performance.now());
-      })
-      .catch(() => {
-        if (!disposed && !lost) onLost();
-      });
+  const onRestored = () => {
+    lost = false;
+    resize();
+    wake();
   };
+  const ro = new ResizeObserver(onSize);
+  ro.observe(host);
+  poster.addEventListener("load", onSize);
+  document.addEventListener("visibilitychange", wake);
+  canvas.addEventListener("webglcontextlost", onLost);
+  canvas.addEventListener("webglcontextrestored", onRestored);
 
   const begin = async () => {
-    const terrain = buildTerrain(reveal, small ? 160 : 210);
+    const terrain = buildTerrain(210);
     scene.add(terrain.mesh);
     await step();
-    pampa = await add(
-      () => buildPampa(time, reveal, small, step, terrain.at),
-      COLIBRI_AT
-    );
+    const built =
+      place === "colibri"
+        ? await buildPampa(time, step, terrain.at)
+        : await buildOasis(time, step);
+    built.group.position.copy(place === "colibri" ? COLIBRI_AT : OASIS_AT);
+    scene.add(built.group);
     resize();
-    origin = performance.now();
-    previous = origin;
-    started = true;
-    document.addEventListener("visibilitychange", onVisibility);
-    if (still) {
-      render(origin);
-      return;
-    }
-    window.addEventListener("pointermove", onPointer, { passive: true });
+    renderer.setRenderTarget(composer.readBuffer);
+    const compiled = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    await compiled;
+    await step();
+    site = built;
     wake();
-    oasisTimer = window.setTimeout(raiseOasis, REVEAL_MS + 400);
-    if (asked > 0.02) raiseOasis();
   };
-  begin().catch(() => {
-    if (!disposed) onLost();
-  });
+  begin().catch(fail);
 
   return {
-    setFlight(progress) {
-      asked = Math.min(1, Math.max(0, progress));
-      if (started && asked > 0.02) raiseOasis();
-      if (started && frozen && !still && !frame && !disposed && !lost) {
-        frame = requestAnimationFrame(once);
-      }
+    orbit(azimuth, pitch) {
+      goal.azimuth += azimuth;
+      goal.pitch = Math.min(
+        highest,
+        Math.max(lowest(goal.azimuth), goal.pitch + pitch)
+      );
+    },
+    reset() {
+      const turn = Math.PI * 2;
+      goal.azimuth =
+        home.azimuth + Math.round((view.azimuth - home.azimuth) / turn) * turn;
+      goal.pitch = home.pitch;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
       cancelAnimationFrame(frame);
-      window.clearTimeout(oasisTimer);
       io.disconnect();
       ro.disconnect();
-      canvas.removeEventListener("webglcontextlost", onContextLost);
-      document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pointermove", onPointer);
+      poster.removeEventListener("load", onSize);
+      document.removeEventListener("visibilitychange", wake);
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
       scene.traverse((object) => {
         const item = object as Partial<Mesh>;
         item.geometry?.dispose();
@@ -1745,9 +1767,10 @@ export function mountDesertScene(
           material.dispose();
         });
       });
-      dropComposer();
+      composer.passes.forEach((pass) => pass.dispose());
+      composer.dispose();
       renderer.dispose();
-      if (!lost) renderer.forceContextLoss();
+      renderer.forceContextLoss();
     },
   };
 }

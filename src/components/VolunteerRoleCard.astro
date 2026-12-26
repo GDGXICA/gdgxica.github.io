@@ -1,8 +1,4 @@
 ---
-/**
- * One way to volunteer, as a row of the roles list: its number, the role,
- * what it involves, the skills it asks for and the time it takes.
- */
 import { Clock } from "@lucide/astro";
 import Tag from "./Tag.astro";
 
@@ -11,9 +7,7 @@ interface Props {
   description: string;
   skills: string[];
   commitment?: string;
-  /** Position in the list, shown as the row's number. */
   index?: number;
-  /** Kept in the data for the old cards; the row draws no icon. */
   icon?: string;
   iconColor?: string;
 }
@@ -72,7 +66,7 @@ const { title, description, skills, commitment, index } = Astro.props;
   .role__index {
     grid-row: 1;
     padding-top: 0.35em;
-    color: var(--ochre);
+    color: var(--muted);
   }
 
   .role__head {

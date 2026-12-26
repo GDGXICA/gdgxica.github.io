@@ -1,13 +1,4 @@
 ---
-/**
- * A sponsor: its logo whole on a neutral plate, then the name, sector, what
- * the company does, its record with the community and a link out. Featured
- * sponsors get a larger panel with the plate beside the copy.
- *
- * Sponsor logos ship as opaque squares with a white ground, so the plate is
- * a light neutral and the logo is multiplied onto it: the white melts into
- * the plate and every logo sits on the same surface at the same size.
- */
 import { ArrowUpRight } from "@lucide/astro";
 import { publicImageSize } from "@/utils/imageSize";
 
@@ -87,7 +78,6 @@ const size = publicImageSize(src) ?? { width: 320, height: 320 };
 </article>
 
 <style>
-  /* Wall entries: the plate, and the copy under it. */
   .sponsor {
     --plate: #dddbd2;
     display: flex;
@@ -103,8 +93,6 @@ const size = publicImageSize(src) ?? { width: 320, height: 320 };
     isolation: isolate;
   }
 
-  /* Contained in a fixed box, so a tall logo and a wide one take the same
-     plate and neither is cropped. */
   .sponsor__plate img {
     position: absolute;
     inset: 16% 20%;
@@ -163,7 +151,7 @@ const size = publicImageSize(src) ?? { width: 320, height: 320 };
 
   .sponsor__facts dd {
     margin: 0;
-    color: var(--ochre);
+    color: var(--ink);
   }
 
   .sponsor__link {
@@ -181,7 +169,6 @@ const size = publicImageSize(src) ?? { width: 320, height: 320 };
     color: var(--ochre);
   }
 
-  /* ---- featured: a panel, a large plate beside the copy ---- */
   .sponsor--featured {
     display: grid;
     grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr);
@@ -224,7 +211,6 @@ const size = publicImageSize(src) ?? { width: 320, height: 320 };
     padding-top: 0.75rem;
   }
 
-  /* On a phone the wall turns into rows: a small plate beside the copy. */
   @media (max-width: 599px) {
     .sponsor:not(.sponsor--featured) {
       display: grid;

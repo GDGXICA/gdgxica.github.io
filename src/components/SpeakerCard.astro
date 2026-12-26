@@ -1,9 +1,4 @@
 ---
-/**
- * A speaker as a compact row: round portrait, name, role, a short bio and
- * their links. No card: rows are divided by the list's rules. Without a
- * photo the portrait is their initials.
- */
 import { Globe } from "@lucide/astro";
 import GithubIcon from "./icons/GithubIcon.astro";
 import LinkedinIcon from "./icons/LinkedinIcon.astro";
@@ -103,8 +98,6 @@ const links = [
     gap: 1.1rem;
   }
 
-  /* If a photo fails to load, its alt text stays for assistive tech but
-     does not spill out of the disc. */
   .spk__photo {
     width: 4.5rem;
     height: 4.5rem;
@@ -120,7 +113,7 @@ const links = [
     display: grid;
     place-items: center;
     border: 1px solid var(--line-strong);
-    color: var(--ochre);
+    color: var(--ink);
     font-size: 1.15rem;
     font-weight: 600;
   }
@@ -173,7 +166,7 @@ const links = [
 
   .spk__links a:hover {
     background: var(--surface-1);
-    color: var(--ochre);
+    color: var(--ink);
   }
 
   @media (prefers-reduced-motion: reduce) {

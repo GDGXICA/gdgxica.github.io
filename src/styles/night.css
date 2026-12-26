@@ -110,7 +110,7 @@
 
 .n-head {
   font-size: var(--step-head);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: -0.03em;
   line-height: 1.02;
   text-wrap: balance;
@@ -120,7 +120,7 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: clamp(2.75rem, 1.5rem + 4.5vw, 5.25rem);
-  font-weight: 700;
+  font-weight: 500;
   letter-spacing: -0.035em;
   line-height: 0.95;
   text-wrap: balance;
@@ -171,7 +171,7 @@
 }
 
 .n-prose a:hover {
-  color: var(--ochre);
+  color: #fff;
 }
 
 .n-prose ul,
