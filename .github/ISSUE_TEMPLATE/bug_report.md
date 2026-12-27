@@ -8,7 +8,7 @@ assignees: ""
 
 ## 🐞 Qué sucede
 
-<!-- Explicá brevemente el problema -->
+<!-- Explica brevemente el problema -->
 
 ## 🔁 Pasos para reproducir
 

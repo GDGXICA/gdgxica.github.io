@@ -1,60 +1,40 @@
-# build output
 dist/
-
-# generated types
 .astro/
-
-# dependencies
 node_modules/
 
-# logs
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# environment variables
 .env
 .env.production
 .env.local
 .env.*.local
 
-# macOS-specific files
 .DS_Store
+*:Zone.Identifier
+*.Identifier
 
-# editor settings (local/personal)
 .idea/
 .vscode/
-
-# Claude Code local settings
 .claude/
+.impeccable/
+.playwright-mcp/
 
-# Firebase cache
 .firebase/
 firebase-debug.log*
 firestore-debug.log*
 ui-debug.log*
 auth-debug.log*
 
-# Cloud Functions build output
 functions/lib/
-# Copias de seguridad del build que deja alguna herramienta al reconstruir;
-# sin esto, un `git add -A` se las lleva por delante.
 functions/lib.bak.*/
 functions/node_modules/
 
-# Content images (copied from gdg-ica-data during build)
 public/speakers/
 public/events/
 public/team/
 public/sponsors/
 public/gallery/
 public/carousel/
-
-# Windows Zone.Identifier files
-*:Zone.Identifier
-*.Identifier
-
-# Playwright MCP artifacts (snapshots, console logs, test fixtures).
-# Never commit: E2E runs put real attendee CSVs here.
-.playwright-mcp/

@@ -2,13 +2,13 @@
 name: 💡 Idea o propuesta
 about: Sugerir una idea, mejora o algo nuevo que podría implementarse
 title: "[IDEA] "
-labels: idea
+labels: enhancement
 assignees: ""
 ---
 
-## 💡 Qué proponés
+## 💡 Qué propones
 
-<!-- Describí tu idea de forma clara y breve -->
+<!-- Describe tu idea de forma clara y breve -->
 
 ## 🤔 Por qué sería útil
 
