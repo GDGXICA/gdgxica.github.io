@@ -5,58 +5,52 @@
 ## Antes de empezar
 
 - Lee el [Código de Conducta](CODE_OF_CONDUCT.md).
-- Revisa los [issues abiertos](https://github.com/GDGXICA/gdgxica.github.io/issues) para ver si alguien ya está trabajando en lo que quieres hacer.
-- Para cambios grandes, abre un issue primero para discutir el enfoque antes de invertir tiempo en código.
-- Consulta con el equipo antes de agregar nuevas dependencias.
+- Revisa los [issues](https://github.com/GDGXICA/gdgxica.github.io/issues) y [pull requests](https://github.com/GDGXICA/gdgxica.github.io/pulls) abiertos para no duplicar trabajo.
+- Para cambios grandes, abre un issue primero y acordemos el enfoque.
+- Consulta con el equipo antes de agregar dependencias.
+- Si encontraste una vulnerabilidad, no abras un issue: sigue la [Política de Seguridad](SECURITY.md).
+
+El contenido público (eventos, speakers, equipo, sponsors, galería, foro) no vive aquí, sino en [`GDGXICA/gdg-ica-data`](https://github.com/GDGXICA/gdg-ica-data).
+
+## Configuración local
+
+Los requisitos y todos los comandos están en el [README](../README.md).
+
+```bash
+pnpm install
+pnpm dev
+```
+
+Las imágenes de eventos, speakers y equipo tampoco están en este repositorio. Para verlas en local, clona `gdg-ica-data` junto a este proyecto y cópialas (git las ignora):
+
+```bash
+git clone --depth 1 https://github.com/GDGXICA/gdg-ica-data.git ../gdg-ica-data
+cp -r ../gdg-ica-data/images/* public/
+```
 
 ## Flujo de trabajo
 
-1. Haz un fork del repositorio y crea tu rama desde `main`.
-2. Nombra tu rama siguiendo la convención:
-   - `feature/NombreFeature` para nuevas funcionalidades
-   - `fix/NombreBug` para correcciones
-   - `docs/NombreDoc` para documentación
-3. Realiza tus cambios y verifica que el proyecto compila sin errores (`pnpm build`).
-4. Asegúrate de que el linter pasa (`pnpm lint`).
-5. Haz commit usando el formato convencional (ver abajo).
-6. Abre un Pull Request hacia `main` con una descripción clara de los cambios.
+1. Haz un fork y crea tu rama desde `main`: `feature/…`, `fix/…`, `docs/…` o `chore/…`.
+2. Haz tus cambios y comprueba que pasan `pnpm lint`, `pnpm test` y `pnpm build`. Si tocaste `functions/`, corre también `pnpm test:functions`; si tocaste las reglas de Firebase o los permisos, `pnpm test:rules`.
+3. Haz commit con el formato de abajo. `main` exige [commits firmados](https://docs.github.com/es/authentication/managing-commit-signature-verification).
+4. Abre un pull request pequeño y enfocado hacia `main`, con capturas si hay cambios visuales.
+
+Para fusionarlo hacen falta una aprobación, los checks de CI en verde y las conversaciones resueltas.
 
 ## Formato de commits
 
-Usa el prefijo adecuado:
+Usamos [Conventional Commits](https://www.conventionalcommits.org/es): `feat:`, `fix:`, `docs:`, `style:`, `refactor:`, `test:` y `chore:`.
 
-```
-feat:     nueva funcionalidad
-fix:      corrección de bug
-docs:     cambios en documentación
-style:    cambios de formato (sin lógica)
-refactor: refactorización de código
-test:     adición o corrección de tests
-chore:    tareas de mantenimiento
-```
-
-Ejemplo: `feat: agregar sección de sponsors en homepage`
+Ejemplo: `feat: add sponsors section to the homepage`
 
 ## Reglas de código
 
 - Sin `console.log` en código de producción.
 - Sin `!important` en CSS; usa utilidades de Tailwind.
-- Componentes `.astro` para contenido estático; React (`.jsx`/`.tsx`) solo para interactividad en el cliente.
+- Componentes `.astro` para contenido estático; React solo para interactividad en el cliente.
+- camelCase para variables y funciones, PascalCase para componentes.
 - El contenido del sitio está en español.
-
-## Configuración local
-
-```bash
-# Instalar dependencias
-pnpm install
-
-# Servidor de desarrollo
-pnpm dev
-
-# Build de producción
-pnpm build
-```
 
 ## ¿Tienes preguntas?
 
-Abre un issue o contáctanos en **gdgica1@gmail.com**.
+Abre un issue o escríbenos a **gdgica1@gmail.com**.

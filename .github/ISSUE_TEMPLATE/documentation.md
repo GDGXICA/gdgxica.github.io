@@ -8,7 +8,7 @@ assignees: ""
 
 ## 📚 Qué hay que documentar o corregir
 
-<!-- Explicá brevemente qué parte de la documentación se debe crear o mejorar -->
+<!-- Explica brevemente qué parte de la documentación se debe crear o mejorar -->
 
 ## 🛠 Detalles opcionales
 

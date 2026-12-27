@@ -2,13 +2,13 @@
 name: 🔧 Refactor
 about: Proponer una mejora interna sin cambiar la funcionalidad
 title: "[REFACTOR] "
-labels: refactor
+labels: enhancement
 assignees: ""
 ---
 
 ## 🔧 Qué se va a refactorizar
 
-<!-- Explicá qué parte del código necesita mejora -->
+<!-- Explica qué parte del código necesita mejora -->
 
 ## 🎯 Objetivo del refactor
 
